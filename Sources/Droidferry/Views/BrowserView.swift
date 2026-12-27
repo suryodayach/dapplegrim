@@ -85,6 +85,7 @@ struct BrowserView: View {
             Button("Send Files to Phone", systemImage: "square.and.arrow.up") { model.pickAndUpload() }.disabled(model.devices.connection == nil)
             Button("Save to Mac", systemImage: "square.and.arrow.down") { model.chooseAndSave(b.selected) }.disabled(b.selection.isEmpty)
             Button("New Folder", systemImage: "folder.badge.plus") { model.newFolder() }.disabled(model.devices.connection == nil)
+            Button("Take Screenshot of Phone", systemImage: "camera.viewfinder") { model.takeScreenshot() }.disabled(model.devices.connection == nil)
         }
     }
 

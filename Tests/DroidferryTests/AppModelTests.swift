@@ -14,6 +14,7 @@ final class AppModelTests: XCTestCase {
         tag = "droidferry-test-" + UUID().uuidString
         serial = s
         model = AppModel(defaults: UserDefaults(suiteName: tag)!)
+        model.devices.showsEmulators = true
         model.start()
         try await wait("devices") { self.model.devices.all.contains { $0.serial == s && $0.state == .ready } }
         model.devices.select(s)
@@ -97,6 +98,19 @@ final class AppModelTests: XCTestCase {
         let left = try await adb.shell(serial, "ls -A \(remote) && cat \(remote)/folder/o.txt")
         XCTAssertEqual(left.stdout, "folder\nkeep.txt\noriginal\n")
         await next.shutDown()
+    }
+
+    /// Two taken within the same second must not land on one file.
+    func testScreenshotsGetTheirOwnNames() async throws {
+        model.takeScreenshot(in: local, reveal: false)
+        model.takeScreenshot(in: local, reveal: false)
+        try await wait("screenshots") { self.model.transfers.all.allSatisfy { $0.state == .done } }
+        let saved = try FileManager.default.contentsOfDirectory(at: local, includingPropertiesForKeys: nil)
+        XCTAssertEqual(saved.count, 2)
+        for url in saved {
+            XCTAssertTrue(url.lastPathComponent.hasPrefix("Phone Screenshot "), url.lastPathComponent)
+            XCTAssertNotNil(NSImage(contentsOf: url), url.lastPathComponent)
+        }
     }
 
     func testRetryAfterFailure() async throws {

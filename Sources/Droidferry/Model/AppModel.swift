@@ -154,7 +154,7 @@ final class AppModel {
         Task {
             // A drop on the Dock icon can also start the app, which then needs a moment to find the phone.
             for _ in 0..<25 where devices.connection == nil { try? await Task.sleep(for: .milliseconds(200)) }
-            guard let c = devices.connection else { message = "Connect a phone first."; return }
+            guard let c = devices.connection else { message = "No phone found. If one is plugged in, unlock it and try again."; return }
             await quickSend(urls, on: c)
         }
     }
@@ -213,6 +213,25 @@ final class AppModel {
                 if error == nil, isLast, reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             }
         }
+    }
+
+    /// Saves a picture of the phone's screen to the Mac's Downloads folder.
+    func takeScreenshot(in folder: URL? = nil, reveal: Bool = true) {
+        guard let c = devices.connection else { return }
+        let dir = folder ?? Self.macDownloads
+        let stamp = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
+                                                 locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+        // A screenshot still on its way has claimed its name too.
+        let name = Parse.uniqueName("Phone Screenshot \(stamp).png") { n in
+            let url = dir.appendingPathComponent(n)
+            return FileManager.default.fileExists(atPath: url.path) || transfers.all.contains { $0.isActive && $0.result == url }
+        }
+        let url = dir.appendingPathComponent(name)
+        transfers.add(Transfer(name: name, kind: .screenshot, result: url, work: { _ in
+            try await c.adb.screenshot(c.serial).write(to: url, options: .atomic)
+        }, completion: { error in
+            if error == nil, reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }))
     }
 
     // MARK: Opening and previewing

@@ -5,7 +5,11 @@ import Observation
 @MainActor @Observable
 final class Transfer: Identifiable {
     enum State: Equatable { case waiting, running, done, cancelled, failed(String) }
-    enum Kind { case upload, download, install, open }
+    enum Kind {
+        case upload, download, install, open, screenshot
+        /// Too short, or too tied to this moment, to wait behind a long copy.
+        var skipsLine: Bool { self == .open || self == .screenshot }
+    }
     typealias Work = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
 
     let id = UUID()
@@ -50,6 +54,7 @@ extension Transfer {
 
 /// Runs copies one at a time, because parallel ones compete for the same cable.
 /// Opening a file skips the line, so a preview never waits behind a long copy.
+/// So does a screenshot, which should show the screen as it is now.
 @MainActor @Observable
 final class TransferQueue {
     private(set) var all: [Transfer] = []
@@ -58,7 +63,7 @@ final class TransferQueue {
 
     func add(_ t: Transfer) {
         all.append(t)
-        if t.kind == .open { start(t) } else { startNext() }
+        if t.kind.skipsLine { start(t) } else { startNext() }
     }
 
     func cancel(_ t: Transfer) {
@@ -70,7 +75,7 @@ final class TransferQueue {
         guard !t.isActive, t.state != .done else { return }
         t.progress = nil; t.started = nil
         t.state = .waiting
-        if t.kind == .open { start(t) } else { startNext() }
+        if t.kind.skipsLine { start(t) } else { startNext() }
     }
 
     /// Stops the Mac from sleeping halfway through a copy.
@@ -92,7 +97,7 @@ final class TransferQueue {
     }
 
     private func startNext() {
-        guard !all.contains(where: { $0.state == .running && $0.kind != .open }),
+        guard !all.contains(where: { $0.state == .running && !$0.kind.skipsLine }),
               let t = all.first(where: { $0.state == .waiting }) else { return }
         start(t)
     }

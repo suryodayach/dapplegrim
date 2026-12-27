@@ -19,6 +19,9 @@ struct MenuPanel: View {
             if let notice = model.devices.notice, model.devices.adb != nil {
                 Text(notice).font(.caption).foregroundStyle(.orange)
             }
+            if model.devices.adb != nil, model.devices.all.isEmpty, model.devices.unlisted == nil {
+                Text("If a phone is plugged in, unlock it. Some stay hidden from the Mac while locked.").font(.caption).foregroundStyle(.secondary)
+            }
             if let m = model.message {
                 Label(m, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.red).onTapGesture { model.message = nil }
             }

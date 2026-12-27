@@ -125,6 +125,12 @@ final class DeviceTests: XCTestCase {
         XCTAssertGreaterThan(big.size, 3_000_000, "too small to test the media library route")
     }
 
+    func testScreenshot() async throws {
+        let png = try await adb.screenshot(serial)
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        XCTAssertGreaterThan(min(image.width, image.height), 100)
+    }
+
     static func picture(_ w: Int, _ h: Int, type: String) -> Data {
         var pixels = Data(count: w * h * 4)
         pixels.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, $0.count) }
