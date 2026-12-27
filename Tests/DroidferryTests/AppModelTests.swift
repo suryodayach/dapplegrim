@@ -91,6 +91,7 @@ final class AppModelTests: XCTestCase {
             log.begin(u, serial); log.end(u, serial, complete: false)
         }
         let next = AppModel(defaults: defaults)
+        next.devices.showsEmulators = true
         next.start()
         try await wait("a phone") { next.devices.connection != nil }
         next.devices.select(serial)
