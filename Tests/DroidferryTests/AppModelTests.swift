@@ -14,6 +14,7 @@ final class AppModelTests: XCTestCase {
         tag = "droidferry-test-" + UUID().uuidString
         serial = s
         model = AppModel(defaults: UserDefaults(suiteName: tag)!)
+        model.devices.showsEmulators = true
         model.start()
         try await wait("devices") { self.model.devices.all.contains { $0.serial == s && $0.state == .ready } }
         model.devices.select(s)

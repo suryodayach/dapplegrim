@@ -12,6 +12,7 @@ struct Connection: Sendable {
 @MainActor @Observable
 final class DeviceStore {
     private(set) var adb: ADB?
+    /// The devices the app shows. Emulators are left out unless `showsEmulators` is on.
     private(set) var all: [Device] = []
     private(set) var selected: String?
     /// A phone macOS sees over USB that adb does not list.
@@ -22,11 +23,15 @@ final class DeviceStore {
     /// The setup guide is open on top of another device's files.
     var isSettingUp = false
     var hiddenNotice: String?
+    /// Nobody moves files to an emulator, and one that is open would hide the setup guide from a
+    /// phone that isn't showing up. The tests run on emulators, and so can anyone working on the app:
+    /// `defaults write org.droidferry.Droidferry showEmulators -bool YES`.
+    @ObservationIgnored var showsEmulators = UserDefaults.standard.bool(forKey: "showEmulators")
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private var polling: Task<Void, Never>?
 
     var current: Device? { all.first { $0.serial == selected } }
-    /// Everything adb lists except emulators, which never need setting up.
+    /// Everything shown except emulators, which never need setting up.
     var phones: [Device] { all.filter { !$0.serial.hasPrefix("emulator-") } }
     var awaitingApproval: Device? { phones.first { $0.state == .unauthorized } }
 
@@ -65,7 +70,8 @@ final class DeviceStore {
         apply(found, attached)
     }
 
-    func apply(_ found: [Device], _ attached: [USBPhone]) {
+    func apply(_ listed: [Device], _ attached: [USBPhone]) {
+        let found = showsEmulators ? listed : listed.filter { !$0.serial.hasPrefix("emulator-") }
         let before = connection?.serial
         let wasReady = Set(all.filter { $0.state == .ready }.map(\.serial))
         if found != all { all = found }

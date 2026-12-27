@@ -84,6 +84,10 @@ follow Install above.
     scripts/test.sh                            # no phone needed
     scripts/test.sh emulator-5554              # also runs on a device
 
+The app itself leaves emulators out. To see them while working on Droidferry:
+
+    defaults write org.droidferry.Droidferry showEmulators -bool YES
+
 Device tests write only to new `droidferry-test-*` items and remove them. The
 private storage test uses the cache folder of the first debuggable app it finds.
 

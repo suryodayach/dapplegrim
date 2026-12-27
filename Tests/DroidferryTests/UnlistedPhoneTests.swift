@@ -20,6 +20,7 @@ final class UnlistedPhoneTests: XCTestCase {
     /// An emulator that is already open must not hide a phone being set up.
     func testPhoneIsNotHiddenByAnEmulator() throws {
         let store = DeviceStore(), emulator = Device(serial: "emulator-5554", state: .ready, model: nil)
+        store.showsEmulators = true
         store.locateADB()
         try XCTSkipIf(store.adb == nil, "needs adb")
         store.apply([emulator], [try phone("B", debugging: false)])
@@ -31,6 +32,18 @@ final class UnlistedPhoneTests: XCTestCase {
         XCTAssertEqual(store.notice, "Your phone is waiting. Unlock it and tap Allow."); XCTAssertTrue(store.isSettingUp)
         store.apply([emulator, Device(serial: "B", state: .ready, model: "edge")], [try phone("B", debugging: true)])
         XCTAssertEqual(store.selected, "B"); XCTAssertNil(store.notice); XCTAssertFalse(store.isSettingUp)
+    }
+
+    /// An open emulator must not stand in for a phone, or the setup guide would never show.
+    func testEmulatorsAreLeftOut() throws {
+        let store = DeviceStore(), emulator = Device(serial: "emulator-5554", state: .ready, model: nil)
+        store.showsEmulators = false
+        store.locateADB()
+        store.apply([emulator], [])
+        XCTAssertTrue(store.all.isEmpty); XCTAssertNil(store.selected); XCTAssertNil(store.connection)
+        let phone = Device(serial: "B", state: .ready, model: "edge")
+        store.apply([emulator, phone], [])
+        XCTAssertEqual(store.all, [phone]); XCTAssertEqual(store.selected, "B")
     }
 
     func testRemembersThatDebuggingWasOn() throws {
