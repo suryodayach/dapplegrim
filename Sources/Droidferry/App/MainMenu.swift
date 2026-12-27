@@ -17,7 +17,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         add("Droidferry", [system("About Droidferry", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(),
                            system("Hide Droidferry", #selector(NSApplication.hide(_:)), "h"), system("Quit Droidferry", #selector(NSApplication.terminate(_:)), "q")])
         add("File", [item("New Folder…", "N", ready) { model.newFolder() },
-                     item("Send Files to Phone…", "o", ready) { model.pickAndUpload() }, .separator(),
+                     item("Send Files to Phone…", "o", ready) { model.pickAndUpload() },
+                     item("Take Screenshot of Phone", "", ready) { model.takeScreenshot() }, .separator(),
                      item("Open", "\r", one) { if let f = b.selected.first { model.open(f) } },
                      item("Quick Look", "y", { model.preview.isVisible || some() }) { model.togglePreview() },
                      item("Save to Mac Downloads", "s", some) { model.saveToDownloads(b.selected) },

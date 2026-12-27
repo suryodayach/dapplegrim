@@ -99,6 +99,19 @@ final class AppModelTests: XCTestCase {
         await next.shutDown()
     }
 
+    /// Two taken within the same second must not land on one file.
+    func testScreenshotsGetTheirOwnNames() async throws {
+        model.takeScreenshot(in: local, reveal: false)
+        model.takeScreenshot(in: local, reveal: false)
+        try await wait("screenshots") { self.model.transfers.all.allSatisfy { $0.state == .done } }
+        let saved = try FileManager.default.contentsOfDirectory(at: local, includingPropertiesForKeys: nil)
+        XCTAssertEqual(saved.count, 2)
+        for url in saved {
+            XCTAssertTrue(url.lastPathComponent.hasPrefix("Phone Screenshot "), url.lastPathComponent)
+            XCTAssertNotNil(NSImage(contentsOf: url), url.lastPathComponent)
+        }
+    }
+
     func testRetryAfterFailure() async throws {
         let late = local.appendingPathComponent("late.txt")
         model.upload([late], to: remote)

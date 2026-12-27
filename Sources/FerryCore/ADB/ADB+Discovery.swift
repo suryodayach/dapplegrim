@@ -32,6 +32,16 @@ extension ADB {
         return Parse.stat(out)
     }
 
+    /// A PNG of what the phone's screen shows now.
+    public func screenshot(_ serial: String) async throws -> Data {
+        let r = try await ProcessRunner.run(executable, ["-s", serial, "shell", "-T", "screencap -p"], timeout: 30)
+        guard r.status == 0, r.output.starts(with: [0x89, 0x50, 0x4E, 0x47]) else {
+            // Without a message of its own, adb's output here is picture data, not words.
+            throw r.stderr.isEmpty ? ADBError.failed("The phone didn’t send a screenshot.") : Self.error(r)
+        }
+        return r.output
+    }
+
     public func install(_ serial: String, apk: URL) async throws {
         let r = try await ProcessRunner.run(executable, ["-s", serial, "install", "-r", apk.path], timeout: 600)
         guard r.status == 0 else { throw Self.error(r) }

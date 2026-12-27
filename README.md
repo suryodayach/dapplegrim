@@ -10,6 +10,7 @@ Android file transfer for Mac.
 - See photos and videos as a grid of thumbnails, or everything as a list
 - Sort by name, date, size or kind, and group by kind, date or size
 - Press Space to preview a file without saving it
+- Take a screenshot of the phone's screen, saved to your Mac's Downloads
 - Drop an APK on the Dock icon to install it
 
 Files are copied under a temporary name and renamed once complete, so a cancelled

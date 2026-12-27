@@ -54,7 +54,12 @@ private struct TransferRow: View {
         switch transfer.state {
         case .failed: "exclamationmark.triangle.fill"
         case .done: "checkmark.circle.fill"
-        default: transfer.kind == .download || transfer.kind == .open ? "arrow.down" : transfer.kind == .upload ? "arrow.up" : "shippingbox"
+        default: switch transfer.kind {
+            case .download, .open: "arrow.down"
+            case .upload: "arrow.up"
+            case .install: "shippingbox"
+            case .screenshot: "camera.viewfinder"
+            }
         }
     }
     private var color: Color {
