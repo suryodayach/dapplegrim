@@ -154,7 +154,7 @@ final class AppModel {
         Task {
             // A drop on the Dock icon can also start the app, which then needs a moment to find the phone.
             for _ in 0..<25 where devices.connection == nil { try? await Task.sleep(for: .milliseconds(200)) }
-            guard let c = devices.connection else { message = "Connect a phone first."; return }
+            guard let c = devices.connection else { message = "No phone found. If one is plugged in, unlock it and try again."; return }
             await quickSend(urls, on: c)
         }
     }

@@ -51,11 +51,16 @@ struct SetupGuide: View {
                     }
                 }
                 step(3, "Plug the phone into this Mac", done: isPluggedIn) {
-                    if !isPluggedIn { Text("Your Mac hasn’t recognized a phone yet. If one is plugged in, try another cable, because some only charge.") }
+                    if !isPluggedIn {
+                        Text("Your Mac hasn’t recognized a phone yet. If one is plugged in, **unlock it**, because some phones stay hidden from the Mac while locked.")
+                        Text("If it still doesn’t show up, try another cable, because some only charge.").foregroundStyle(.secondary)
+                    }
                 }
                 step(4, "Tap Allow on the phone", done: isAllowed) {
                     switch (model.devices.phones.first { $0.state != .ready })?.state {
-                    case .unauthorized: Text("Your phone is asking now. Unlock it and tap **Allow**.").foregroundStyle(.orange)
+                    case .unauthorized:
+                        Text("Your phone is asking now. Unlock it and tap **Allow**.").foregroundStyle(.orange)
+                        Text("If the phone shows no question, unplug it and plug it back in.").foregroundStyle(.secondary)
                     case .offline, .other: Text("The phone isn’t responding. Unplug it and plug it back in.").foregroundStyle(.orange)
                     default:
                         Text("The phone will ask whether to trust this Mac.")
