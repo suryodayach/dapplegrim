@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "Droidferry",
+    name: "Dapplegrim",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "FerryCore"),
-        .executableTarget(name: "Droidferry", dependencies: ["FerryCore"]),
-        .testTarget(name: "FerryCoreTests", dependencies: ["FerryCore"]),
-        .testTarget(name: "DroidferryTests", dependencies: ["Droidferry", "FerryCore"]),
+        .target(name: "DapplegrimCore"),
+        .executableTarget(name: "Dapplegrim", dependencies: ["DapplegrimCore"]),
+        .testTarget(name: "DapplegrimCoreTests", dependencies: ["DapplegrimCore"]),
+        .testTarget(name: "DapplegrimTests", dependencies: ["Dapplegrim", "DapplegrimCore"]),
     ]
 )

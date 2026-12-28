@@ -1,8 +1,8 @@
-# Droidferry
+# Dapplegrim
 
-Android file transfer for Mac.
+Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 
-![Droidferry's first run, then a phone folder as a list and as a grid of photo thumbnails](docs/demo.gif)
+![Dapplegrim's first run, then a phone folder as a list and as a grid of photo thumbnails](docs/demo.gif)
 
 - Drop files on the Dock icon to send them to the phone's Downloads folder
 - Drag recent screenshots, recordings and downloads out to your Mac
@@ -22,19 +22,19 @@ transfer does not leave a broken file behind.
 
 Paste this in Terminal. It downloads the newest version, puts it in Applications and opens it:
 
-    curl -fsSL https://raw.githubusercontent.com/suryodayach/droidferry/main/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/suryodayach/dapplegrim/main/install.sh | bash
 
 Or install it by hand:
 
-1. [Download Droidferry.zip](https://github.com/suryodayach/droidferry/releases/latest/download/Droidferry.zip).
+1. [Download Dapplegrim.zip](https://github.com/suryodayach/dapplegrim/releases/latest/download/Dapplegrim.zip).
    This link always gives the newest version, for Apple Silicon and Intel Macs.
-2. Open the zip and move Droidferry to Applications.
-3. Open Droidferry.
+2. Open the zip and move Dapplegrim to Applications.
+3. Open Dapplegrim.
 
-Installed by hand, macOS blocks Droidferry the first time. Apple has not checked the
+Installed by hand, macOS blocks Dapplegrim the first time. Apple has not checked the
 app, because that needs a paid developer account.
 
-<img src="docs/not-opened.png" width="254" alt="The macOS message that says Droidferry was not opened, with the buttons Move to Trash and Done">
+<img src="docs/not-opened.png" width="254" alt="The macOS message that says Dapplegrim was not opened, with the buttons Move to Trash and Done">
 
 1. Click **Done**, not Move to Trash.
 2. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
@@ -52,31 +52,35 @@ agree. `adb` is not included in this repository or the app.
 
 A computer you approve for USB debugging can read files and install apps on the
 phone. Only approve your own, and turn USB debugging off when you are finished.
-Droidferry reminds you when you quit.
+Dapplegrim reminds you when you quit.
 
-Closing the window asks whether to quit or keep Droidferry running. It stays in the Dock and the menu bar.
+Closing the window asks whether to quit or keep Dapplegrim running. It stays in the Dock and the menu bar.
 
 ![The setup guide, showing that a phone is plugged in with USB debugging off](docs/setup.png)
 
 ## Uninstall
 
-Quit Droidferry, then drag it from Applications to the Trash. In Finder,
+Quit Dapplegrim, then drag it from Applications to the Trash. In Finder,
 **Go → Applications** opens that folder.
 
 To also remove its settings and the copy of adb it may have downloaded, paste this
 in Terminal:
 
-    rm -rf /Applications/Droidferry.app ~/Applications/Droidferry.app ~/Library/Application\ Support/Droidferry
+    rm -rf /Applications/Dapplegrim.app ~/Applications/Dapplegrim.app ~/Library/Application\ Support/Dapplegrim
+    defaults delete org.dapplegrim.Dapplegrim
+
+If you used it when it was called Droidferry, its old settings are removed with:
+
     defaults delete org.droidferry.Droidferry
 
 Nothing is installed on the phone. Turn USB debugging off there if you no longer need it.
 
 ## Build from source
 
-You only need this to work on Droidferry or to build it yourself. To use the app,
+You only need this to work on Dapplegrim or to build it yourself. To use the app,
 follow Install above.
 
-    scripts/build-app.sh                       # dist/Droidferry.app
+    scripts/build-app.sh                       # dist/Dapplegrim.app
     UNIVERSAL=1 ZIP=1 scripts/build-app.sh     # Apple Silicon and Intel, zipped to share
 
 ## Test
@@ -84,18 +88,18 @@ follow Install above.
     scripts/test.sh                            # no phone needed
     scripts/test.sh emulator-5554              # also runs on a device
 
-The app itself leaves emulators out. To see them while working on Droidferry:
+The app itself leaves emulators out. To see them while working on Dapplegrim:
 
-    defaults write org.droidferry.Droidferry showEmulators -bool YES
+    defaults write org.dapplegrim.Dapplegrim showEmulators -bool YES
 
-Device tests write only to new `droidferry-test-*` items and remove them. The
+Device tests write only to new `dapplegrim-test-*` items and remove them. The
 private storage test uses the cache folder of the first debuggable app it finds.
 
 ## Code layout
 
-- `Sources/FerryCore`: talking to the phone through adb, plus sorting and grouping. No interface code.
-- `Sources/Droidferry/Model`: devices, the open folder, the transfer queue, thumbnails and previews.
-- `Sources/Droidferry/Views`: the window and menu bar panel. `Views/Files` has the list and grid.
+- `Sources/DapplegrimCore`: talking to the phone through adb, plus sorting and grouping. No interface code.
+- `Sources/Dapplegrim/Model`: devices, the open folder, the transfer queue, thumbnails and previews.
+- `Sources/Dapplegrim/Views`: the window and menu bar panel. `Views/Files` has the list and grid.
 
 ## License
 
