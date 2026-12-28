@@ -9,7 +9,9 @@ final class USBPhoneTests: XCTestCase {
         let on = try XCTUnwrap(USBPhone(vendor: 0x22b8, product: "motorola edge 60 pro", serial: "S", interfaces: [adb]))
         XCTAssertTrue(on.debuggingOn)
         let off = try XCTUnwrap(USBPhone(vendor: 0x22b8, product: "motorola edge 60 pro", serial: "S", interfaces: [mtp]))
-        XCTAssertFalse(off.debuggingOn)
+        XCTAssertFalse(off.debuggingOn); XCTAssertTrue(off.sharesFiles); XCTAssertFalse(on.sharesFiles)
+        let photosOnly = try XCTUnwrap(USBPhone(vendor: 0x22b8, product: "edge", serial: "S", interfaces: [.init(cls: 6, sub: 1, proto: 1, name: "PTP")]))
+        XCTAssertFalse(photosOnly.sharesFiles)
         XCTAssertEqual(off.name, "motorola edge 60 pro"); XCTAssertEqual(off.brand, "Motorola")
     }
 

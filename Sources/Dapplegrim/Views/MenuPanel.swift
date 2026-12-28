@@ -50,7 +50,7 @@ struct MenuPanel: View {
     }
 
     private var status: String {
-        if model.devices.adb == nil { return "Setup needed" }
+        if model.devices.adb == nil, model.devices.connection == nil { return "Setup needed" }
         guard let d = model.devices.current else { return model.devices.unlisted == nil ? "No phone connected" : "Phone needs setup" }
         return switch d.state {
         case .ready: d.name

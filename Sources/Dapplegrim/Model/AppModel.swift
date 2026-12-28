@@ -34,7 +34,7 @@ final class AppModel {
     }
 
     func start() { PreviewFiles.clear(); devices.start() }
-    func shutDown() async { devices.stop(); await transfers.shutDown() }
+    func shutDown() async { devices.stop(); await transfers.shutDown(); await devices.disconnect() }
 
     private func deviceChanged() {
         recents = []; shortcuts = []; volumes = []
