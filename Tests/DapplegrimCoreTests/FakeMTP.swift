@@ -6,9 +6,14 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
     struct Node { var name: String, parent: UInt32, storage: UInt32 = 0x0001_0001, data: Data?, claimed: UInt64? = nil, thumb: Data? = nil }
     var nodes: [UInt32: Node] = [:]
     var storages: [(UInt32, String)] = [(0x0001_0001, "Internal shared storage")]
-    var operations: Set<UInt16> = [0x95C1, 0x9805, 0x101B]
+    var operations: Set<UInt16> = [0x95C1, 0x9805, 0x101B, 0x9804, 0x95C2, 0x95C4, 0x95C5]
+    var free: UInt64 = 1 << 40
+    /// Renaming to these is refused.
+    var refusedNames: Set<String> = []
+    private var pending: (code: UInt16, t: UInt32, p: [UInt32])?, incoming = Data(), created: UInt32 = 0, nextHandle: UInt32 = 1000, editing: Set<UInt32> = []
     var refuses: Set<UInt16> = []
     var piece = 7
+    private(set) var sizes: [Int] = []
     /// The cable comes out after this many more reads.
     var readsLeft = Int.max
     /// Sent before anything else, as if an earlier run had stopped halfway.
@@ -40,10 +45,27 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
 
     func write(_ data: Data) throws {
         guard readsLeft > 0 else { throw MTPError.broken("unplugged") }
+        if let job = pending {
+            incoming += data
+            sizes.append(data.count)
+            var h = MTPReader(incoming)
+            let length = Int(try h.u32())
+            guard incoming.count >= length else {
+                // The real thing stops answering for good.
+                if data.count % 512 != 0 { readsLeft = 0 }
+                return
+            }
+            pending = nil
+            let (status, values) = receive(job.code, job.p, Data(incoming.prefix(length).dropFirst(12)))
+            incoming = Data()
+            out += Self.message(3, status, job.t, values.reduce(into: Data()) { $0.add($1) })
+            return
+        }
         var r = MTPReader(data)
         let length = try r.u32(); try r.skip(2); let code = try r.u16(), t = try r.u32()
         let p = try (0..<(Int(length) - 12) / 4).map { _ in try r.u32() }
         log.append(code)
+        if [0x100C, 0x100D, 0x9804, 0x95C2].contains(code), !refuses.contains(code) { pending = (code, t, p); return }
         let (status, body) = answer(code, p)
         if let body { out += Self.message(2, code, t, body) }
         out += Self.message(3, status, t)
@@ -58,7 +80,7 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
             var d = Data(count: 8); d += Self.text("android.com"); d.add(UInt16(0)); d.add(UInt32(operations.count)); operations.forEach { d.add($0) }
             return (0x2001, d)
         case 0x1004: return (0x2001, Self.list(storages.map(\.0)))
-        case 0x1005: return (0x2001, Data(count: 26) + Self.text(storages.first { $0.0 == p[0] }?.1 ?? "") + Self.text(""))
+        case 0x1005: return (0x2001, Data(count: 14) + withUnsafeBytes(of: free.littleEndian) { Data($0) } + Data(count: 4) + Self.text(storages.first { $0.0 == p[0] }?.1 ?? "") + Self.text(""))
         case 0x1007: return (0x2001, Self.list(children(p[2] == .max ? 0 : p[2], p[0])))
         case 0x1008:
             guard let n = nodes[p[0]] else { return bad }
@@ -88,8 +110,45 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
             guard let data = nodes[p[0]]?.data else { return bad }
             let from = code == 0x95C1 ? Int(p[1]) | Int(p[2]) << 32 : Int(p[1]), count = Int(p.last!)
             return (0x2001, from < data.count ? data.subdata(in: from..<min(from + count, data.count)) : Data())
+        case 0x100B:
+            guard nodes[p[0]] != nil else { return bad }
+            remove(p[0]); return (0x2001, nil)
+        case 0x95C4: editing.insert(p[0]); return (nodes[p[0]] == nil ? 0x2009 : 0x2001, nil)
+        case 0x95C5: return (editing.remove(p[0]) == nil ? 0x2002 : 0x2001, nil)
         default: return (0x2005, nil)
         }
+    }
+    private func remove(_ h: UInt32) { children(h, nil).forEach(remove); nodes[h] = nil }
+
+    private func receive(_ code: UInt16, _ p: [UInt32], _ data: Data) -> (UInt16, [UInt32]) {
+        var r = MTPReader(data)
+        switch code {
+        case 0x100C:
+            guard (try? r.skip(4)) != nil, let format = try? r.u16(), (try? r.skip(46)) != nil, let name = try? r.string() else { return (0x2002, []) }
+            let parent = p[1] == .max ? 0 : p[1]
+            // Android refuses a name that is taken.
+            guard !children(parent, p[0]).contains(where: { nodes[$0]!.name == name }) else { return (0x2002, []) }
+            created = nextHandle; nextHandle += 1
+            nodes[created] = Node(name: name, parent: parent, storage: p[0], data: format == 0x3001 ? nil : Data())
+            return (0x2001, [p[0], parent, created])
+        case 0x100D: nodes[created]?.data = data; return (0x2001, [])
+        case 0x95C2:
+            guard editing.contains(p[0]), let old = nodes[p[0]]?.data, old.count == Int(p[1]) | Int(p[2]) << 32, data.count == Int(p[3]) else { return (0x2002, []) }
+            nodes[p[0]]!.data = old + data; return (0x2001, [p[3]])
+        default:
+            guard let n = nodes[p[0]], let name = try? r.string() else { return (0x2009, []) }
+            guard !refusedNames.contains(name), !children(n.parent, n.storage).contains(where: { nodes[$0]!.name == name }) else { return (0x2002, []) }
+            nodes[p[0]]!.name = name; return (0x2001, [])
+        }
+    }
+    func endWrite(total: Int) throws {}
+    /// Every file and folder, such as "Download/a.txt=5".
+    var tree: [String] {
+        nodes.map { h, n in
+            var path = n.name, up = n.parent
+            while let x = nodes[up] { path = x.name + "/" + path; up = x.parent }
+            return path + (n.data.map { "=\($0.count)" } ?? "/")
+        }.sorted()
     }
     private func children(_ parent: UInt32, _ storage: UInt32?) -> [UInt32] {
         nodes.filter { $0.value.parent == parent && (storage == nil || $0.value.storage == storage) }.map(\.key).sorted()

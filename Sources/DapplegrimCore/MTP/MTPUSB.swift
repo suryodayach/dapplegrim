@@ -5,7 +5,7 @@ import IOUSBHost
 /// The USB cable, using the phone's own File transfer mode.
 final class MTPUSB: MTPTransport {
     private let interface: IOUSBHostInterface
-    private let input: IOUSBHostPipe, output: IOUSBHostPipe
+    private let input: IOUSBHostPipe, output: IOUSBHostPipe, packet: Int
     /// A folder with thousands of files takes the phone a while to describe.
     private static let patience: TimeInterval = 30
 
@@ -22,6 +22,7 @@ final class MTPUSB: MTPTransport {
             guard let i, let o else { throw MTPError.broken("no endpoints") }
             input = try interface.copyPipe(withAddress: i)
             output = try interface.copyPipe(withAddress: o)
+            packet = Int(output.descriptors.pointee.descriptor.wMaxPacketSize & 0x7FF)
         } catch { interface.destroy(); throw MTPError.broken("\(error)") }
     }
 
@@ -60,6 +61,13 @@ final class MTPUSB: MTPTransport {
         do { try output.__sendIORequest(with: NSMutableData(data: data), bytesTransferred: &sent, completionTimeout: 10) }
         catch { throw MTPError.broken("\(error)") }
         guard sent == data.count else { throw MTPError.broken("request cut short") }
+    }
+
+    func endWrite(total: Int) throws {
+        guard total % packet == 0 else { return }
+        var sent = 0
+        do { try output.__sendIORequest(with: nil, bytesTransferred: &sent, completionTimeout: 10) }
+        catch { throw MTPError.broken("\(error)") }
     }
 
     func read() throws -> Data {
