@@ -14,7 +14,7 @@ thumbs=$D/testThumbnails
 pids=()
 run() { DAPPLEGRIM_TEST_SERIAL=$2 xcrun xctest -XCTest "$3" "$bin/${3%%.*}.xctest" >"$logs/$1" 2>&1 & pids+=($!); }
 run unit "" DapplegrimCoreTests.ParseTests,DapplegrimCoreTests.ArrangementTests,DapplegrimCoreTests.PlatformToolsTests,DapplegrimCoreTests.USBPhoneTests
-run plan "" DapplegrimTests.UploadPlanTests,DapplegrimTests.UnlistedPhoneTests,DapplegrimTests.QuitPromptTests,DapplegrimTests.OldNameTests
+run plan "" DapplegrimTests.UploadPlanTests,DapplegrimTests.UnlistedPhoneTests,DapplegrimTests.QuitPromptTests,DapplegrimTests.OldNameTests,DapplegrimTests.PhoneWithoutDebuggingTests
 if [ $# -gt 0 ]; then run small "$1" "$small"; run big "${2:-$1}" "$big"; run thumbs "$1" "$thumbs"; A=DapplegrimTests.AppModelTests; run app "${2:-$1}" $A/testUploadBrowseDragOutAndShutDown; run views "$1" $A/testViewsSortGroupAndLoadThumbnails,$A/testRemovesPartialsLeftByAnUnpluggedPhone,$A/testRetryAfterFailure,$A/testScreenshotsGetTheirOwnNames; run large "$1" $A/testLargeFolder; fi
 status=0; for p in "${pids[@]}"; do wait "$p" || status=1; done
 cat "$logs"/* | grep -E "error:|Test Case.*(passed|failed|skipped)|skipped:|LARGE FOLDER"

@@ -44,8 +44,8 @@ final class AppModel {
         guard let c = devices.connection else { return }
         removePartials(c)
         Task {
-            async let dirs = c.adb.existing(c.serial, Self.folders)
-            async let vols = c.adb.removableVolumes(c.serial)
+            async let dirs = c.files.existing(Self.folders)
+            async let vols = c.files.removableVolumes()
             let (d, v) = ((try? await dirs) ?? [], (try? await vols) ?? [])
             guard isCurrent(c) else { return }
             shortcuts = d; volumes = v
@@ -57,7 +57,7 @@ final class AppModel {
         let left = partials.unfinished(c.serial)
         guard !left.isEmpty else { return }
         Task {
-            guard (try? await c.adb.recover(c.serial, left)) != nil else { return }
+            guard (try? await c.files.recover(left)) != nil else { return }
             partials.remove(left, c.serial)
         }
     }
@@ -69,7 +69,7 @@ final class AppModel {
     func refreshRecents() {
         guard let c = devices.connection else { return }
         Task {
-            guard let files = try? await c.adb.recentFiles(c.serial), isCurrent(c) else { return }
+            guard let files = try? await c.files.recentFiles(), isCurrent(c) else { return }
             recents = files
         }
     }
@@ -88,19 +88,19 @@ final class AppModel {
     func newFolder() {
         let dir = browser.path
         guard let c = devices.connection, let name = Prompt.text("New Folder", value: "untitled folder", button: "Create") else { return }
-        edit(c) { try await $0.adb.makeDirectory($0.serial, in: dir, name: name) }
+        edit(c) { try await $0.files.makeDirectory(in: dir, name: name) }
     }
 
     func rename(_ f: RemoteFile) {
         guard let c = devices.connection, let name = Prompt.text("Rename “\(f.name)”", value: f.name, button: "Rename") else { return }
-        edit(c) { try await $0.adb.rename($0.serial, f, to: name) }
+        edit(c) { try await $0.files.rename(f, to: name) }
     }
 
     func delete(_ files: [RemoteFile]) {
         guard let c = devices.connection, !files.isEmpty else { return }
         let what = files.count == 1 ? "“\(files[0].name)”" : "\(files.count) items"
         guard Prompt.confirm("Delete \(what) from the phone?", detail: "This can’t be undone.", button: "Delete", destructive: true) else { return }
-        edit(c) { try await $0.adb.delete($0.serial, files) }
+        edit(c) { try await $0.files.delete(files) }
     }
 
     // MARK: Mac to phone
@@ -114,7 +114,7 @@ final class AppModel {
     private func upload(_ urls: [URL], to dir: String, on c: Connection) {
         Task {
             do {
-                var taken = Set(try await c.adb.list(c.serial, dir).map { $0.name.lowercased() })
+                var taken = Set(try await c.files.list(dir).map { $0.name.lowercased() })
                 let clashes = urls.map(\.lastPathComponent).filter { taken.contains($0.lowercased()) }
                 let choice = clashes.isEmpty ? .keepBoth : await Prompt.later { Prompt.conflict(clashes) }
                 // Uploads still in the queue have claimed their names too.
@@ -131,7 +131,7 @@ final class AppModel {
         transfers.add(Transfer(name: p.name, kind: .upload, size: Int64(size), destination: c.serial + dir, work: { progress in
             await log.begin(partial, c.serial)
             do {
-                try await c.adb.push(c.serial, local: p.url, toDirectory: dir, name: p.name, replace: p.replace, id: id, progress: progress)
+                try await c.files.push(p.url, toDirectory: dir, name: p.name, replace: p.replace, id: id, progress: progress)
             } catch { await log.end(partial, c.serial, complete: false); throw error }
             await log.end(partial, c.serial, complete: true)
         }, completion: { [weak self] error in
@@ -160,13 +160,14 @@ final class AppModel {
     }
 
     private func quickSend(_ urls: [URL], on c: Connection) async {
-        let apks = urls.filter { $0.pathExtension.lowercased() == "apk" }
+        // Without USB debugging an app can only be copied, so there is nothing to ask.
+        let tools = c.tools, apks = tools == nil ? [] : urls.filter { $0.pathExtension.lowercased() == "apk" }
         var files = urls
-        if !apks.isEmpty {
+        if let tools, !apks.isEmpty {
             let title = apks.count == 1 ? "“\(apks[0].lastPathComponent)” is an Android app" : "\(apks.count) of these are Android apps"
             let detail = "Install on \(devices.current?.name ?? "the phone"), or just copy to Downloads?"
             switch await Prompt.later({ Prompt.choose(title, detail: detail, buttons: ["Install", "Copy", "Cancel"]) }) {
-            case 0: files.removeAll(where: apks.contains); apks.forEach { install($0, on: c) }
+            case 0: files.removeAll(where: apks.contains); apks.forEach { install($0, with: tools) }
             case 1: break
             default: return
             }
@@ -174,16 +175,16 @@ final class AppModel {
         if !files.isEmpty { upload(files, to: Self.downloads, on: c) }
     }
 
-    private func install(_ apk: URL, on c: Connection) {
-        transfers.add(Transfer(name: apk.lastPathComponent, kind: .install, work: { _ in try await c.adb.install(c.serial, apk: apk) }))
+    private func install(_ apk: URL, with tools: any PhoneTools) {
+        transfers.add(Transfer(name: apk.lastPathComponent, kind: .install, work: { _ in try await tools.install(apk: apk) }))
     }
 
     // MARK: Phone to Mac
 
     func download(_ item: RemoteItem, to url: URL, kind: Transfer.Kind = .download, completion: @escaping (Error?) -> Void = { _ in }) {
-        guard let adb = devices.adb else { completion(ADBError.adbNotFound); return }
+        guard let phone = devices.reach(item.serial)?.files else { completion(ADBError.adbNotFound); return }
         transfers.add(Transfer(name: item.file.name, kind: kind, result: url, size: item.file.isDirectory ? 0 : item.file.size, work: { progress in
-            try await adb.pull(item.serial, remote: item.file.path, to: url, replace: false, progress: progress)
+            try await phone.pull(item.file.path, to: url, progress: progress)
         }, completion: completion))
     }
 
@@ -217,7 +218,7 @@ final class AppModel {
 
     /// Saves a picture of the phone's screen to the Mac's Downloads folder.
     func takeScreenshot(in folder: URL? = nil, reveal: Bool = true) {
-        guard let c = devices.connection else { return }
+        guard let tools = devices.connection?.tools else { return }
         let dir = folder ?? Self.macDownloads
         let stamp = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
                                                  locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: Calendar(identifier: .gregorian)))
@@ -228,7 +229,7 @@ final class AppModel {
         }
         let url = dir.appendingPathComponent(name)
         transfers.add(Transfer(name: name, kind: .screenshot, result: url, work: { _ in
-            try await c.adb.screenshot(c.serial).write(to: url, options: .atomic)
+            try await tools.screenshot().write(to: url, options: .atomic)
         }, completion: { error in
             if error == nil, reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }))

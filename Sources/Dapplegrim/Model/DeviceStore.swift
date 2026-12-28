@@ -2,10 +2,12 @@ import DapplegrimCore
 import Foundation
 import Observation
 
-/// A phone that is ready to use, and the adb to reach it with.
+/// A phone that is ready to use, and what can be done with it.
 struct Connection: Sendable {
-    let adb: ADB
     let serial: String
+    let files: any PhoneFiles
+    /// Missing when the phone is connected without USB debugging.
+    let tools: (any PhoneTools)?
 }
 
 /// Finds adb and keeps track of which phones are plugged in.
@@ -42,8 +44,19 @@ final class DeviceStore {
         return nil
     }
     var connection: Connection? {
-        guard let adb, let current, current.state == .ready else { return nil }
-        return Connection(adb: adb, serial: current.serial)
+        guard let current, current.state == .ready else { return nil }
+        return reach(current.serial)
+    }
+
+    /// Tests put a stand-in for a real phone here.
+    @ObservationIgnored var standIn: ((String) -> Connection)?
+
+    /// The way to a phone, whether or not it is the one on screen.
+    func reach(_ serial: String) -> Connection? {
+        if let standIn { return standIn(serial) }
+        guard let adb else { return nil }
+        let phone = ADBPhone(adb: adb, serial: serial)
+        return Connection(serial: serial, files: phone, tools: phone)
     }
 
     func start() {
