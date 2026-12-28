@@ -58,6 +58,37 @@ final class DeviceStore {
             defaults.set(newValue.rawValue, forKey: "setupWay")
         }
     }
+    var hasChosen: Bool { chosenWay != nil }
+    /// The guide was opened to add USB debugging to a phone that already works.
+    var isAddingDebugging: Bool { wayForNow == .everything }
+    /// The phone in use just went away. It does for a few seconds whenever its USB mode is switched.
+    private(set) var isSwitching = false
+    /// False until the first look for phones is over, just after the app opens.
+    private(set) var hasLooked = false
+    @ObservationIgnored var switchingTime = Duration.seconds(10)
+    @ObservationIgnored private var switching: Task<Void, Never>?
+    @ObservationIgnored private var checksWithoutFiles = 0
+
+    private func updateSwitching(wasConnected: Bool) {
+        if connection != nil || awaitingApproval != nil { endSwitching(); return }
+        if wasConnected {
+            isSwitching = true; checksWithoutFiles = 0
+            switching?.cancel()
+            switching = Task { [weak self, switchingTime] in
+                try? await Task.sleep(for: switchingTime)
+                if !Task.isCancelled { self?.endSwitching() }
+            }
+        } else if isSwitching, let unlisted, !unlisted.debuggingOn {
+            // It is back, but not sharing anything. The guide says what to do about that.
+            checksWithoutFiles += 1
+            if checksWithoutFiles > 1 { endSwitching() }
+        }
+    }
+    private func endSwitching() {
+        switching?.cancel(); switching = nil
+        if isSwitching { isSwitching = false }
+    }
+
     func setUpDebugging() { wayForNow = .everything; isSettingUp = true }
     /// The maker of a phone that is plugged in, as the setup guide lists it.
     var brand: String? { unlisted?.brand ?? pluggedInBrand }
@@ -142,6 +173,7 @@ final class DeviceStore {
         if current == nil { selected = found.first?.serial }
         // A phone awaiting approval should not hide one that is ready to use.
         if connection == nil, let ready = found.first(where: { $0.state == .ready }) { selected = ready.serial }
+        updateSwitching(wasConnected: before != nil)
         // The same phone can come back another way, when USB debugging is switched on or off.
         if connection.map({ [$0.serial, $0.tools == nil ? "sharing" : "debugging"] }) != before { onChange() }
     }
@@ -165,6 +197,7 @@ final class DeviceStore {
 
     /// Phones with debugging off come first, because those need the user to do something.
     func note(_ attached: [USBPhone]) {
+        if !hasLooked { hasLooked = true }
         let missing = attached.filter { phone in !all.contains { $0.serial == phone.serial } }
         let phone = missing.first { !$0.debuggingOn } ?? missing.first
         if phone != unlisted { unlisted = phone }

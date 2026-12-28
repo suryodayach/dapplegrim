@@ -31,6 +31,44 @@ final class PhoneWithoutDebuggingTests: XCTestCase {
     }
     private func onPhone(_ path: String) -> URL { folder.appendingPathComponent("phone" + path) }
 
+    func testDoneWithASelectionUntilItIsClickedAgain() async throws {
+        for n in ["a.txt", "b.txt", "c.txt"] { try Data(n.utf8).write(to: onPhone("/sdcard/Download/" + n)) }
+        let b = model.browser
+        b.go("/sdcard/Download")
+        try await wait("files") { b.visibleCount == 3 }
+        b.selection = ["/sdcard/Download/a.txt", "/sdcard/Download/b.txt"]
+        model.spend([b.selected[0]]); XCTAssertFalse(b.isSpent, "that was another file")
+        model.spend(b.selected); XCTAssertTrue(b.isSpent)
+        b.reload()
+        try FileManager.default.removeItem(at: onPhone("/sdcard/Download/b.txt"))
+        try await wait("reload") { b.selection.count == 1 }
+        XCTAssertTrue(b.isSpent, "a refresh is not a click")
+        b.selection = ["/sdcard/Download/c.txt"]; XCTAssertFalse(b.isSpent)
+    }
+
+    func testDoubleClickLeavesAppsAndUnknownFilesAlone() {
+        for name in ["big.apk", "all.zip", "data.bin", "noextension"] {
+            let f = RemoteFile(path: "/sdcard/Download/" + name, isDirectory: false, size: 1, modified: .now)
+            model.openFromClick(f)
+            XCTAssertEqual(model.unopened, f); XCTAssertTrue(model.transfers.all.isEmpty, name)
+        }
+        model.openFromClick(RemoteFile(path: "/sdcard/Download", isDirectory: true, size: 0, modified: .now))
+        XCTAssertNil(model.unopened); XCTAssertEqual(model.browser.path, "/sdcard/Download")
+    }
+
+    func testCopiesCanBeTakenBackUnlessTheyReplacedSomething() async throws {
+        let a = folder.appendingPathComponent("mac/new.txt")
+        try Data("new".utf8).write(to: a)
+        model.upload([a], to: "/sdcard/Download")
+        try await wait("upload") { self.model.transfers.all.first?.state == .done }
+        let t = model.transfers.all[0]
+        guard case .phone(let serial, let file)? = t.copy else { return XCTFail("nothing to take back") }
+        XCTAssertEqual(file.path, "/sdcard/Download/new.txt")
+        model.remove([], [serial: [file]], of: t.trip)
+        try await wait("removal") { !FileManager.default.fileExists(atPath: self.onPhone("/sdcard/Download/new.txt").path) }
+        XCTAssertTrue(model.transfers.all.isEmpty); XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
+    }
+
     func testBrowseSendAndSave() async throws {
         XCTAssertNil(model.devices.adb)
         try await wait("shortcuts") { self.model.shortcuts == [AppModel.downloads] }

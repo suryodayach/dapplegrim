@@ -87,6 +87,13 @@ public enum Parse {
         return min(v, 100) / 100
     }
 
+    /// The last line of `df -k`: the file system, its size, used and available, in kilobytes.
+    static func space(_ text: String) -> StorageSpace? {
+        guard let f = text.split(whereSeparator: \.isNewline).last?.split(whereSeparator: \.isWhitespace), f.count >= 5,
+              let total = Int64(f[1]), let free = Int64(f[3]), total < Int64.max / 1024 else { return nil }
+        return StorageSpace(total: total * 1024, free: free * 1024)
+    }
+
     public static func uniqueName(_ name: String, taken: (String) -> Bool) -> String {
         guard taken(name) else { return name }
         let ns = name as NSString

@@ -11,7 +11,7 @@ final class FileActions: NSObject, NSMenuDelegate {
     func key(_ e: NSEvent) -> Bool {
         let cmd = e.modifierFlags.contains(.command), selected = model.browser.selected
         switch (e.keyCode, cmd) {
-        case (36, false), (125, true): if selected.count == 1 { model.open(selected[0]) }; return true
+        case (36, false), (125, true): if selected.count == 1 { model.openFromClick(selected[0]) }; return true
         case (49, false): model.togglePreview(); return true
         default: return false
         }
@@ -20,16 +20,54 @@ final class FileActions: NSObject, NSMenuDelegate {
     /// Returns first, so Finder is not stuck waiting behind a dialog.
     func drop(_ info: NSDraggingInfo, on folder: RemoteFile?) -> Bool {
         let urls = info.draggingPasteboard.fileURLs, dir = folder?.path ?? model.browser.path
+        hover(nil)
         guard !urls.isEmpty else { return false }
         DispatchQueue.main.async { self.model.upload(urls, to: dir) }
         return true
     }
 
-    func promise(_ f: RemoteFile) -> NSPasteboardWriting? { model.browser.item(f).map { FilePromise.make($0, model: model) } }
+    /// Shows where files being dragged would go. A nil drag means they left again.
+    func hover(_ info: NSDraggingInfo?, over folder: RemoteFile? = nil) {
+        let count = info?.draggingPasteboard.fileURLs.count ?? 0
+        let drop = count == 0 ? nil : AppModel.Drop(count: count, folder: folder?.name ?? model.browser.title)
+        if model.drop != drop { model.drop = drop }
+    }
+
+    /// AppKit asks for every dragged file in one go, so those belong together.
+    private var dragTrip: Trip?
+    func promise(_ f: RemoteFile) -> NSPasteboardWriting? {
+        guard let item = model.browser.item(f) else { return nil }
+        if dragTrip == nil { dragTrip = Trip(); DispatchQueue.main.async { self.dragTrip = nil } }
+        return FilePromise.make(item, model: model, trip: dragTrip!)
+    }
+    func dragEnded(_ operation: NSDragOperation) { if !operation.isEmpty { model.spend(model.browser.selected) } }
+
+    /// A click on one of the faintly marked files picks the whole group again, and the next picks only that file.
+    /// Returns false for any other click, and for drags.
+    func clickedSelected(_ f: RemoteFile?, _ e: NSEvent, in view: NSView) -> Bool {
+        let b = model.browser
+        let wasSpent = b.isSpent
+        guard wasSpent || b.selection.count > 1, let f, b.selection.contains(f.path), e.clickCount == 1, e.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let window = view.window else { return false }
+        b.isSpent = false
+        while let next = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if next.type == .leftMouseUp {
+                if !wasSpent { b.selection = [f.path] }
+                window.makeFirstResponder(view)
+                return true
+            }
+            if hypot(next.locationInWindow.x - e.locationInWindow.x, next.locationInWindow.y - e.locationInWindow.y) > 3 {
+                // It is a drag after all, which AppKit handles from here.
+                window.postEvent(next, atStart: true); return false
+            }
+        }
+        return false
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let files = targets(), model = model, phone = model.devices.connection
+        let files = targets()
+        if !files.isEmpty { model.browser.isSpent = false }
+        let model = model, phone = model.devices.connection
         func add(_ title: String, _ run: @escaping () -> Void) {
             let i = NSMenuItem(title: title, action: #selector(runItem(_:)), keyEquivalent: "")
             i.target = self; i.representedObject = {

@@ -6,16 +6,19 @@ import UniformTypeIdentifiers
 final class FilePromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
     private var item: RemoteItem!
     private weak var model: AppModel?
+    private var trip: Trip!
     private static let queue: OperationQueue = {
         let q = OperationQueue()
         q.qualityOfService = .userInitiated
         return q
     }()
 
-    static func make(_ item: RemoteItem, model: AppModel) -> FilePromise {
-        let p = FilePromise()
+    @MainActor static func make(_ item: RemoteItem, model: AppModel, trip given: Trip? = nil) -> FilePromise {
+        let p = FilePromise(), trip = given ?? Trip()
         p.item = item
         p.model = model
+        p.trip = trip
+        trip.planned.append(item.file.isDirectory ? 0 : item.file.size)
         let byName = UTType(filenameExtension: (item.file.name as NSString).pathExtension)
         p.fileType = (item.file.isDirectory ? .folder : byName.flatMap { $0.conforms(to: .data) ? $0 : nil } ?? .data).identifier
         p.delegate = p
@@ -25,12 +28,12 @@ final class FilePromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
     func filePromiseProvider(_ p: NSFilePromiseProvider, fileNameForType fileType: String) -> String { item.file.name }
     func operationQueue(for p: NSFilePromiseProvider) -> OperationQueue { Self.queue }
     func filePromiseProvider(_ p: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
-        let item = self.item!
+        let item = self.item!, trip = self.trip!
         // Retrying a failed copy finishes it again, but Finder expects a single answer.
         var answer: ((Error?) -> Void)? = completionHandler
         Task { @MainActor [weak model] in
             guard let model else { answer?(CancellationError()); return }
-            model.download(item, to: url, completion: { answer?($0); answer = nil })
+            model.download(item, to: url, trip: trip, completion: { answer?($0); answer = nil })
         }
     }
 }
