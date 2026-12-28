@@ -5,14 +5,16 @@ import XCTest
 /// Which way the app reaches a phone, as its USB mode changes. Nothing here connects to anything.
 @MainActor
 final class SharingPhoneTests: XCTestCase {
-    private var store: DeviceStore!, changes = 0
+    private var store: DeviceStore!, changes = 0, defaults: UserDefaults!, suite = ""
     private let adb = USBPhone.Interface(cls: 255, sub: 66, proto: 1, name: "ADB Interface"), mtp = USBPhone.Interface(cls: 255, sub: 255, proto: 0, name: "MTP")
 
     override func setUp() async throws {
-        store = DeviceStore(); changes = 0
+        suite = "dapplegrim-sharing-" + UUID().uuidString; defaults = UserDefaults(suiteName: suite)
+        store = DeviceStore(defaults: defaults); changes = 0
         store.share = { _ in MTPPhone(MTPLink { throw MTPError.broken("no cable in tests") }) }
         store.onChange = { [weak self] in self?.changes += 1 }
     }
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
     private func phone(_ interfaces: USBPhone.Interface...) throws -> USBPhone {
         try XCTUnwrap(USBPhone(vendor: 0x22b8, product: "motorola edge 60 pro", serial: "B", interfaces: interfaces))
     }
@@ -44,6 +46,35 @@ final class SharingPhoneTests: XCTestCase {
         let before = changes
         store.apply([], [try phone(mtp)])
         XCTAssertNotNil(store.connection); XCTAssertNil(store.connection?.tools); XCTAssertEqual(changes, before + 1)
+    }
+
+    /// Choosing "Just move files" is enough, even with USB debugging left on and never allowed.
+    func testJustMovingFilesDoesNotWaitForAllow() throws {
+        store.locateADB()
+        try XCTSkipIf(store.adb == nil, "needs adb")
+        let waiting = Device(serial: "B", state: .unauthorized, model: nil), both = try phone(mtp, adb)
+        XCTAssertEqual(store.way, .files)
+        store.apply([waiting], [both]); XCTAssertEqual(store.way, .everything); XCTAssertNil(store.connection)
+        store.way = .files
+        store.apply([waiting], [both])
+        XCTAssertNotNil(store.connection); XCTAssertNil(store.connection?.tools); XCTAssertEqual(store.all.count, 1); XCTAssertNil(store.notice)
+        // Allowed after all, so there is more to offer.
+        store.apply([Device(serial: "B", state: .ready, model: "edge")], [both]); XCTAssertNotNil(store.connection?.tools)
+        XCTAssertEqual(DeviceStore(defaults: defaults).way, .files, "the choice was not remembered")
+    }
+
+    /// The guide opened from the menu stays until USB debugging works, and doesn't change what was chosen.
+    func testAddingDebuggingLater() throws {
+        store.locateADB()
+        try XCTSkipIf(store.adb == nil, "needs adb")
+        store.way = .files
+        store.apply([], [try phone(mtp)])
+        store.setUpDebugging(); XCTAssertEqual(store.way, .everything); XCTAssertEqual(store.brand, "Motorola"); XCTAssertTrue(store.debuggingPhones.isEmpty)
+        store.apply([], []); store.apply([], [try phone(mtp)]); XCTAssertTrue(store.isSettingUp)
+        store.apply([Device(serial: "B", state: .unauthorized, model: nil)], [try phone(mtp, adb)]); XCTAssertTrue(store.isSettingUp); XCTAssertNotNil(store.awaitingApproval)
+        store.apply([Device(serial: "B", state: .ready, model: "edge")], [try phone(mtp, adb)])
+        XCTAssertFalse(store.isSettingUp); XCTAssertEqual(store.way, .files); XCTAssertNotNil(store.connection?.tools)
+        store.setUpDebugging(); store.isSettingUp = false; XCTAssertEqual(store.way, .files)
     }
 
     func testWithoutADBDebuggingDoesNotGetInTheWay() throws {

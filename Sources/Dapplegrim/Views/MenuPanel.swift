@@ -16,11 +16,11 @@ struct MenuPanel: View {
                     Menu("Switch") { ForEach(model.devices.all) { d in Button("\(d.name) (\(d.serial.suffix(4)))") { model.devices.select(d.serial) } } }.fixedSize().controlSize(.small)
                 }
             }
-            if let notice = model.devices.notice, model.devices.adb != nil {
+            if let notice = model.devices.notice {
                 Text(notice).font(.caption).foregroundStyle(.orange)
             }
-            if model.devices.adb != nil, model.devices.all.isEmpty, model.devices.unlisted == nil {
-                Text("If a phone is plugged in, unlock it. Some stay hidden from the Mac while locked.").font(.caption).foregroundStyle(.secondary)
+            if model.devices.all.isEmpty, model.devices.unlisted == nil {
+                Text("If a phone is plugged in, unlock it, tap its USB notification and choose File transfer.").font(.caption).foregroundStyle(.secondary)
             }
             if let m = model.message {
                 Label(m, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.red).onTapGesture { model.message = nil }
@@ -41,7 +41,9 @@ struct MenuPanel: View {
                 Button(model.devices.connection == nil ? "Connect a Phone…" : "Browse Files", action: openBrowser).buttonStyle(.borderedProminent)
                 Spacer()
                 Menu("More") {
-                    Button("Turn Off USB Debugging…", action: openGuide)
+                    if model.devices.connection != nil, model.devices.connection?.tools == nil {
+                        Button("Set Up USB Debugging…") { openBrowser(); model.devices.setUpDebugging() }
+                    } else { Button("Turn Off USB Debugging…", action: openGuide) }
                     Divider()
                     Button("Quit Dapplegrim") { NSApp.terminate(nil) }
                 }.fixedSize()
@@ -50,7 +52,6 @@ struct MenuPanel: View {
     }
 
     private var status: String {
-        if model.devices.adb == nil, model.devices.connection == nil { return "Setup needed" }
         guard let d = model.devices.current else { return model.devices.unlisted == nil ? "No phone connected" : "Phone needs setup" }
         return switch d.state {
         case .ready: d.name

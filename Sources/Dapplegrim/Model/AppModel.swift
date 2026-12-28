@@ -24,10 +24,11 @@ final class AppModel {
 
     @ObservationIgnored private var previewRequest: UUID?
     @ObservationIgnored private let partials: PartialLog
+    @ObservationIgnored var unlockPause = Duration.seconds(1)
 
     init(defaults: UserDefaults = .standard) {
         partials = PartialLog(defaults: defaults)
-        devices = DeviceStore()
+        devices = DeviceStore(defaults: defaults)
         browser = BrowserModel(devices: devices, defaults: defaults)
         thumbnails = ThumbnailLoader(devices: devices)
         devices.onChange = { [weak self] in self?.deviceChanged() }
@@ -44,12 +45,24 @@ final class AppModel {
         guard let c = devices.connection else { return }
         removePartials(c)
         Task {
+            if await waitUntilUnlocked(c) { return deviceChanged() }
             async let dirs = c.files.existing(Self.folders)
             async let vols = c.files.removableVolumes()
             let (d, v) = ((try? await dirs) ?? [], (try? await vols) ?? [])
             guard isCurrent(c) else { return }
             shortcuts = d; volumes = v
         }
+    }
+
+    /// A phone in File transfer mode shows nothing until it is unlocked. Returns whether it had to wait.
+    private func waitUntilUnlocked(_ c: Connection) async -> Bool {
+        var waited = false
+        while isCurrent(c) {
+            do { _ = try await c.files.removableVolumes(); return waited }
+            catch ADBError.locked { waited = true; try? await Task.sleep(for: unlockPause) }
+            catch { return false }
+        }
+        return false
     }
 
     /// Finishes the clean-up that an unplugged phone or a crash got in the way of.

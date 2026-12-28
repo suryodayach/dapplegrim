@@ -30,7 +30,7 @@ public final class MTPPhone: PhoneFiles {
     /// The top folder of each storage. Internal storage comes first.
     private static func roots(_ s: MTPSession) throws -> [(path: String, storage: UInt32)] {
         let all = try s.storages()
-        guard !all.isEmpty else { throw ADBError.failed("The phone isn’t sharing its files. Unlock it, then refresh.") }
+        guard !all.isEmpty else { throw ADBError.locked }
         // Android always gives internal storage this number.
         let main = all.first { $0.id == 0x0001_0001 } ?? all[0]
         var roots = [(home, main.id)]
