@@ -24,6 +24,7 @@ public struct Device: Identifiable, Hashable, Sendable {
     public let state: State
     public let model: String?
     public var id: String { serial }
+    public init(serial: String, state: State, model: String?) { self.serial = serial; self.state = state; self.model = model }
     public var name: String { model?.replacingOccurrences(of: "_", with: " ") ?? serial }
 }
 

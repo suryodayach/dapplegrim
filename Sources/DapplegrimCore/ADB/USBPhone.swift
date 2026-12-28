@@ -7,7 +7,8 @@ public struct USBPhone: Hashable, Sendable {
         let cls: Int, sub: Int, proto: Int, name: String
         public init(cls: Int, sub: Int, proto: Int, name: String = "") { self.cls = cls; self.sub = sub; self.proto = proto; self.name = name }
         var isADB: Bool { cls == 255 && sub == 66 && proto == 1 }
-        var isFileTransfer: Bool { cls == 6 || name.uppercased().contains("MTP") }
+        var isFileTransfer: Bool { cls == 6 || Self.isMTP(name) }
+        static func isMTP(_ name: String) -> Bool { name.uppercased().contains("MTP") }
     }
 
     public let name: String
@@ -15,6 +16,8 @@ public struct USBPhone: Hashable, Sendable {
     public let brand: String?
     public let serial: String?
     public let debuggingOn: Bool
+    /// File transfer is chosen on the phone. The photo-only mode doesn't count.
+    public let sharesFiles: Bool
 
     private static let makers: [Int: String?] = [
         0x18d1: "Pixel", 0x04e8: "Samsung", 0x22b8: "Motorola", 0x2717: "Xiaomi / Redmi",
@@ -35,6 +38,7 @@ public struct USBPhone: Hashable, Sendable {
         brand = vendor == 0x18d1 && !cleaned.localizedCaseInsensitiveContains("pixel") ? nil : maker ?? nil
         self.serial = serial
         debuggingOn = debugging
+        sharesFiles = interfaces.contains { Interface.isMTP($0.name) }
     }
 
     /// Reads what macOS already knows. It opens no device, so it needs no permission and can't disturb adb.
