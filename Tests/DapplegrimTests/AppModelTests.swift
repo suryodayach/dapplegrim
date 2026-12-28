@@ -39,7 +39,7 @@ final class AppModelTests: XCTestCase {
         while !done() {
             guard Date() < end else {
                 // Recorded here because XCTest has reported an unrelated error in place of the one thrown.
-                XCTFail("timed out waiting for \(what): \(names.count) files in \(model.browser.path), phone \(model.devices.selected ?? "none"), listed \(model.devices.all.map(\.serial)), message \(model.message ?? "none")")
+                XCTFail("timed out waiting for \(what): \(names.count) files in \(model.browser.path), phone \(model.devices.selected ?? "none"), listed \(model.devices.all.map(\.serial)), message \(model.message ?? "none"), thumbnails: \(model.thumbnails.summary)")
                 throw ADBError.failed("timed out waiting for " + what)
             }
             try await Task.sleep(for: .milliseconds(50))

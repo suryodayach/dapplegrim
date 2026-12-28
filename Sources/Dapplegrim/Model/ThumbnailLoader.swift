@@ -13,6 +13,12 @@ final class ThumbnailLoader {
     private var slots = 4
     private var waiting: [(id: UUID, resume: CheckedContinuation<Bool, Never>)] = []
     private let devices: DeviceStore
+    private var asked = 0, loaded = 0, lastError: String?
+
+    /// What has happened so far, for a test to report when a picture never arrives.
+    var summary: String {
+        "asked \(asked), loaded \(loaded), empty \(failures.values.reduce(0, +)), free slots \(slots), waiting \(waiting.count), last error \(lastError ?? "none")"
+    }
 
     init(devices: DeviceStore) { self.devices = devices; cache.totalCostLimit = 200 << 20 }
 
@@ -27,27 +33,29 @@ final class ThumbnailLoader {
 
     func load(_ item: RemoteItem) async -> NSImage? {
         guard item.file.kind == .image || item.file.kind == .video else { return nil }
+        asked += 1
         let key = key(item)
         if let hit = cached(item) { return hit }
-        guard failures[key, default: 0] < 2, let adb = devices.adb, await acquire() else { return nil }
+        guard failures[key, default: 0] < 2, let phone = devices.reach(item.serial)?.files, await acquire() else { return nil }
         defer { release() }
         if let hit = cached(item) { return hit }
         let dir = (item.file.path as NSString).deletingLastPathComponent
         do {
-            let t = try await adb.thumbnail(item.serial, item.file, maxPixel: Self.maxPixel) { [weak self] in
-                await self?.mediaID(item, dir, adb)
+            let t = try await phone.thumbnail(item.file, maxPixel: Self.maxPixel) { [weak self] in
+                await self?.mediaID(item, dir, phone)
             }
             guard let image = t?.image else { failures[key, default: 0] += 1; return nil }
             let picture = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
             cache.setObject(picture, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+            loaded += 1
             return picture
-        } catch { return nil }
+        } catch { lastError = "\(error)"; return nil }
     }
 
     /// One media library lookup per folder, shared by every file in it.
-    private func mediaID(_ item: RemoteItem, _ dir: String, _ adb: ADB) async -> Int? {
+    private func mediaID(_ item: RemoteItem, _ dir: String, _ phone: any PhoneFiles) async -> Int? {
         let key = item.serial + dir
-        let task = ids[key] ?? Task { (try? await adb.mediaIDs(item.serial, directory: dir)) ?? [:] }
+        let task = ids[key] ?? Task { (try? await phone.mediaIDs(directory: dir)) ?? [:] }
         ids[key] = task
         return await task.value[item.file.name]
     }

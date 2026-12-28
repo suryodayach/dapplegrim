@@ -105,7 +105,7 @@ final class BrowserModel {
         let here = path
         Task {
             var found: [RemoteFile] = [], failure: String?
-            do { found = try await c.adb.list(c.serial, here) } catch { failure = error.localizedDescription }
+            do { found = try await c.files.list(here) } catch { failure = error.localizedDescription }
             guard loadToken == token else { return }
             files = found; loadError = failure; isLoading = false
             arrange()

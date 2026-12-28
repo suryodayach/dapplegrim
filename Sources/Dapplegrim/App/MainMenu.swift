@@ -18,7 +18,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
                            system("Hide Dapplegrim", #selector(NSApplication.hide(_:)), "h"), system("Quit Dapplegrim", #selector(NSApplication.terminate(_:)), "q")])
         add("File", [item("New Folder…", "N", ready) { model.newFolder() },
                      item("Send Files to Phone…", "o", ready) { model.pickAndUpload() },
-                     item("Take Screenshot of Phone", "", ready) { model.takeScreenshot() }, .separator(),
+                     item("Take Screenshot of Phone", "", { model.devices.connection?.tools != nil }) { model.takeScreenshot() }, .separator(),
                      item("Open", "\r", one) { if let f = b.selected.first { model.open(f) } },
                      item("Quick Look", "y", { model.preview.isVisible || some() }) { model.togglePreview() },
                      item("Save to Mac Downloads", "s", some) { model.saveToDownloads(b.selected) },
