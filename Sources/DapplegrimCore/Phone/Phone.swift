@@ -20,11 +20,15 @@ public protocol PhoneFiles: Sendable {
     /// SD cards and USB drives.
     func removableVolumes() async throws -> [String]
     func recentFiles() async throws -> [RemoteFile]
+    /// Room on the internal storage, or nil when the phone doesn’t say.
+    func space() async throws -> StorageSpace?
 
     /// Maps file names in a folder to the ids Android's media library gave them.
     func mediaIDs(directory: String) async throws -> [String: Int]
     func thumbnail(_ file: RemoteFile, maxPixel: Int, mediaID: @Sendable () async -> Int?) async throws -> Thumbnail?
 }
+
+extension PhoneFiles { public func space() async throws -> StorageSpace? { nil } }
 
 /// What only works with USB debugging on.
 public protocol PhoneTools: Sendable {

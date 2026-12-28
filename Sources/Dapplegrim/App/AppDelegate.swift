@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu = MainMenu(model); NSApp.mainMenu = menu.menu
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "arrow.up.arrow.down.circle", accessibilityDescription: "Dapplegrim")
+            button.image = HorsePortrait.menuBarImage
             let drop = StatusDropView(frame: button.bounds)
             drop.autoresizingMask = [.width, .height]
             drop.onClick = { [weak self] in self?.togglePopover() }
@@ -58,13 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showBrowser() {
         if window == nil {
             let host = NSHostingController(rootView: BrowserView(model: model))
-            host.sceneBridgingOptions = [.toolbars, .title]
+            // The sidebar names the phone. SwiftUI would write it across the header too.
+            host.sceneBridgingOptions = []
             let w = BrowserWindow(contentViewController: host)
             w.preview = model.preview
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            // The teal of the sidebar and the scenes runs up behind the window buttons.
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
             w.setContentSize(NSSize(width: 1040, height: 660))
             w.isReleasedWhenClosed = false
-            // SwiftUI leaves "Untitled" until a phone name replaces it.
             w.title = "Dapplegrim"
             w.delegate = self
             w.center()

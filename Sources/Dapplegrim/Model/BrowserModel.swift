@@ -21,10 +21,14 @@ final class BrowserModel {
     private(set) var loadError: String?
     /// The visible files, sorted and grouped.
     private(set) var sections: [FileSection] = []
-    var selection: Set<String> = []
+    var selection: Set<String> = [] { didSet { if selection != oldValue { isSpent = false } } }
+    /// Something has just been done with the selected files. They stay marked, but faintly, until clicked again.
+    var isSpent = false
     /// Goes up when the user asks to refresh, so failed thumbnails are tried again.
     var refreshCount = 0
 
+    /// The filter field is open in the header.
+    var isSearching = false
     var showHidden = false { didSet { arrange() } }
     var filter = "" { didSet { if filter != oldValue { arrange() } } }
     var arrangement: Arrangement { didSet { if arrangement != oldValue { save(); arrange() } } }
@@ -45,8 +49,11 @@ final class BrowserModel {
             group: defaults.string(forKey: "group").flatMap(Arrangement.Group.init) ?? .none)
         viewMode = defaults.string(forKey: "viewMode").flatMap(ViewMode.init) ?? .list
         let size = defaults.double(forKey: "iconSize")
-        iconSize = size == 0 ? 120 : min(max(size, 80), 240)
+        iconSize = size == 0 ? 120 : min(max(size, Self.iconSizes.lowerBound), Self.iconSizes.upperBound)
     }
+
+    static let iconSizes = 80.0...240
+    func resizeIcons(by change: Double) { iconSize = min(max(iconSize + change, Self.iconSizes.lowerBound), Self.iconSizes.upperBound) }
 
     private func save() {
         defaults.set(arrangement.sort.rawValue, forKey: "sort")
@@ -60,7 +67,9 @@ final class BrowserModel {
         let visible = files.filter { (showHidden || !$0.name.hasPrefix(".")) && (filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)) }
         sections = arrangement.sections(visible)
         // Never act on something that is no longer on screen.
+        let wasSpent = isSpent
         selection.formIntersection(visible.map(\.path))
+        isSpent = wasSpent && !selection.isEmpty
     }
 
     // MARK: Contents
@@ -76,6 +85,8 @@ final class BrowserModel {
         guard path.hasPrefix("/storage/") else { return Self.home }
         return "/" + path.split(separator: "/").prefix(2).joined(separator: "/")
     }
+    /// The open folder’s name, as shown to people.
+    var title: String { path == root ? (root == Self.home ? "All files" : "SD Card") : (path as NSString).lastPathComponent }
     var parent: String? { path == root ? nil : (path as NSString).deletingLastPathComponent }
 
     func go(_ to: String) {
@@ -90,7 +101,7 @@ final class BrowserModel {
 
     private func show(_ to: String) {
         path = to
-        files = []; selection = []; filter = ""
+        files = []; selection = []; filter = ""; isSearching = false
         arrange()
         reload()
     }

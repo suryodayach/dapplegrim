@@ -6,14 +6,22 @@ struct PathBar: View {
     var body: some View {
         let root = browser.root
         let parts = browser.path.dropFirst(root.count).split(separator: "/").map(String.init)
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                Button(root == BrowserModel.home ? "Internal Storage" : "SD Card") { browser.go(root) }
+        let crumbs = HStack(spacing: 5) {
+            crumb(root == BrowserModel.home ? "All files" : "SD Card", isLast: parts.isEmpty) { browser.go(root) }
                 ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-                    Button(part) { browser.go(root + "/" + parts[...i].joined(separator: "/")) }
+                    crumb(part, isLast: i == parts.count - 1) { browser.go(root + "/" + parts[...i].joined(separator: "/")) }
                 }
-            }.buttonStyle(.plain).font(.callout).padding(.horizontal, 12).padding(.vertical, 7)
-        }.fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 4).fixedSize()
+        // A path that is too long shows its end, which is where you are.
+        ViewThatFits(in: .horizontal) {
+            crumbs
+            ScrollView(.horizontal, showsIndicators: false) { crumbs }.defaultScrollAnchor(.trailing).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func crumb(_ name: String, isLast: Bool, go: @escaping () -> Void) -> some View {
+        Button(name, action: go).buttonStyle(.plain).font(.system(size: 14, weight: isLast ? .bold : .regular, design: .rounded))
+            .foregroundStyle(isLast ? Color(nsColor: Brand.heading) : .secondary)
     }
 }

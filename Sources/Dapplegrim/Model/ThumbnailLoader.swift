@@ -1,12 +1,41 @@
 import AppKit
 import DapplegrimCore
 
+/// Pictures by key, up to a total size. The least recently used go first.
+/// NSCache isn't used because macOS sometimes makes it drop everything the moment it is stored.
+struct PictureCache {
+    let limit: Int
+    private var entries: [String: (image: NSImage, cost: Int, used: Int)] = [:]
+    private var clock = 0
+    private(set) var total = 0
+
+    init(limit: Int) { self.limit = limit }
+
+    mutating func get(_ key: String) -> NSImage? {
+        guard entries[key] != nil else { return nil }
+        clock += 1
+        entries[key]!.used = clock
+        return entries[key]!.image
+    }
+
+    mutating func set(_ key: String, _ image: NSImage, cost: Int) {
+        clock += 1
+        total += cost - (entries[key]?.cost ?? 0)
+        entries[key] = (image, cost, clock)
+        guard total > limit else { return }
+        // Makes some room to spare, so this doesn't happen for every new picture.
+        for (old, e) in entries.sorted(by: { $0.value.used < $1.value.used }) where total > limit * 3 / 4 && old != key {
+            entries[old] = nil; total -= e.cost
+        }
+    }
+}
+
 /// Loads pictures for photos and videos, a few at a time, newest request first
 /// so whatever has just scrolled into view wins. Kept in memory only.
 @MainActor
 final class ThumbnailLoader {
     static let maxPixel = 480
-    private let cache = NSCache<NSString, NSImage>()
+    private var cache = PictureCache(limit: 200 << 20)
     /// A busy phone can fail once, so each file gets a second try.
     private var failures: [String: Int] = [:]
     private var ids: [String: Task<[String: Int], Never>] = [:]
@@ -20,7 +49,7 @@ final class ThumbnailLoader {
         "asked \(asked), loaded \(loaded), empty \(failures.values.reduce(0, +)), free slots \(slots), waiting \(waiting.count), last error \(lastError ?? "none")"
     }
 
-    init(devices: DeviceStore) { self.devices = devices; cache.totalCostLimit = 200 << 20 }
+    init(devices: DeviceStore) { self.devices = devices }
 
     /// Forgets phone-specific state when the phone changes or a folder is refreshed.
     func reset() { failures = [:]; ids = [:] }
@@ -29,7 +58,7 @@ final class ThumbnailLoader {
     func forgetIDs(_ serial: String, _ dir: String) { ids[serial + dir] = nil }
 
     private func key(_ i: RemoteItem) -> String { "\(i.serial)|\(i.file.path)|\(i.file.size)|\(i.file.modified.timeIntervalSince1970)" }
-    func cached(_ i: RemoteItem) -> NSImage? { cache.object(forKey: key(i) as NSString) }
+    func cached(_ i: RemoteItem) -> NSImage? { cache.get(key(i)) }
 
     func load(_ item: RemoteItem) async -> NSImage? {
         guard item.file.kind == .image || item.file.kind == .video else { return nil }
@@ -46,7 +75,7 @@ final class ThumbnailLoader {
             }
             guard let image = t?.image else { failures[key, default: 0] += 1; return nil }
             let picture = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-            cache.setObject(picture, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+            cache.set(key, picture, cost: image.bytesPerRow * image.height)
             loaded += 1
             return picture
         } catch { lastError = "\(error)"; return nil }

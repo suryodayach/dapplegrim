@@ -23,6 +23,7 @@ enum PreviewFiles {
 @MainActor
 final class PreviewController: NSObject, @preconcurrency QLPreviewPanelDataSource {
     private var urls: [URL] = []
+    var onVisible: (Bool) -> Void = { _ in }
     var isVisible: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
 
     func show(_ urls: [URL]) {
@@ -32,8 +33,8 @@ final class PreviewController: NSObject, @preconcurrency QLPreviewPanelDataSourc
         if panel.dataSource === self { panel.reloadData() }
     }
     func close() { QLPreviewPanel.shared().orderOut(nil) }
-    func attach(_ p: QLPreviewPanel) { p.dataSource = self; p.reloadData() }
-    func detach(_ p: QLPreviewPanel) { p.dataSource = nil }
+    func attach(_ p: QLPreviewPanel) { p.dataSource = self; p.reloadData(); onVisible(true) }
+    func detach(_ p: QLPreviewPanel) { p.dataSource = nil; onVisible(false) }
 
     func numberOfPreviewItems(in p: QLPreviewPanel!) -> Int { urls.count }
     func previewPanel(_ p: QLPreviewPanel!, previewItemAt i: Int) -> (any QLPreviewItem)! { urls[i] as NSURL }

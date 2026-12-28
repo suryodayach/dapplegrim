@@ -16,7 +16,7 @@ final class MTPSession {
         let handle: UInt32
         var name = "", isFolder = false, size: UInt64 = 0, modified = Date.distantPast
     }
-    struct Storage { let id: UInt32, free: UInt64, name: String }
+    struct Storage { let id: UInt32, total: UInt64, free: UInt64, name: String }
 
     let id = UUID()
     /// Handles found so far, by path. They mean nothing in another session.
@@ -122,10 +122,11 @@ final class MTPSession {
         var r = MTPReader(try ask(MTPCode.storageIDs))
         return try r.list().map { id in
             var info = MTPReader(try ask(MTPCode.storageInfo, [id]))
-            try info.skip(14)
+            try info.skip(6)
+            let total = try info.u64()
             let free = try info.u64()
             try info.skip(4)
-            return Storage(id: id, free: free, name: try info.string())
+            return Storage(id: id, total: total, free: free, name: try info.string())
         }
     }
 

@@ -4,7 +4,7 @@
 
 Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 
-![Dapplegrim's first run, then a phone folder as a list and as a grid of photo thumbnails](docs/demo.gif)
+![Browsing a phone's photos, dragging five files in while a small horse gallops along the progress line, then saving three photos to the Mac](docs/demo.gif)
 
 - Drop files on the Dock icon to send them to the phone's Downloads folder
 - Drag recent screenshots, recordings and downloads out to your Mac
@@ -12,6 +12,8 @@ Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 - See photos and videos as a grid of thumbnails, or everything as a list
 - Sort by name, date, size or kind, and group by kind, date or size
 - Press Space to preview a file without saving it
+- Select several files to save, preview or delete them together
+- Stop a transfer partway, and keep or remove what was already copied
 - Take a screenshot of the phone's screen, saved to your Mac's Downloads (needs USB debugging)
 - Drop an APK on the Dock icon to install it (needs USB debugging)
 
@@ -74,6 +76,11 @@ Dapplegrim reminds you when you quit.
 Closing the window asks whether to quit or keep Dapplegrim running. It stays in the Dock and the menu bar.
 
 ![The setup guide, with a choice between just moving files and everything](docs/setup.png)
+
+## Updates
+
+About once a day, Dapplegrim asks GitHub for the newest version number and tells you if yours is
+older. It doesn't install anything by itself. To update, install it again as shown above.
 
 ## Uninstall
 

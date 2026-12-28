@@ -20,6 +20,16 @@ public enum ADBError: LocalizedError, Equatable {
     }
 }
 
+public struct StorageSpace: Hashable, Sendable {
+    public let total: Int64, free: Int64
+    /// Nil for numbers that can't be right.
+    public init?(total: Int64, free: Int64) {
+        guard total > 0, free >= 0, free <= total else { return nil }
+        self.total = total; self.free = free
+    }
+    public var used: Double { 1 - Double(free) / Double(total) }
+}
+
 public struct Device: Identifiable, Hashable, Sendable {
     public enum State: Hashable, Sendable { case ready, unauthorized, offline, other(String) }
     public let serial: String

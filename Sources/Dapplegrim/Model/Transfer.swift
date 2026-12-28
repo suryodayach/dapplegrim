@@ -18,6 +18,10 @@ final class Transfer: Identifiable {
     let result: URL?
     /// Zero when unknown, as for folders.
     let size: Int64
+    let trip: Trip
+    /// Where the finished copy is, if it can be taken away again. Not for one that replaced an older file.
+    enum Copy { case mac(URL), phone(serial: String, file: RemoteFile) }
+    let copy: Copy?
     /// The phone and folder an upload is going to.
     let destination: String?
     fileprivate(set) var started: Date?
@@ -29,26 +33,8 @@ final class Transfer: Identifiable {
 
     var isActive: Bool { state == .waiting || state == .running }
 
-    init(name: String, kind: Kind, result: URL? = nil, size: Int64 = 0, destination: String? = nil, work: @escaping Work, completion: @escaping (Error?) -> Void = { _ in }) {
-        self.name = name; self.kind = kind; self.result = result; self.size = size; self.destination = destination; self.work = work; self.completion = completion
-    }
-}
-
-extension Transfer {
-    /// Such as "12 MB of 40 MB, 8 sec left".
-    func detail(now: Date = .now) -> String? {
-        guard state == .running, let progress, progress > 0 else { return nil }
-        var parts: [String] = []
-        if size > 0 {
-            let done = Int64(Double(size) * progress)
-            parts.append("\(done.formatted(.byteCount(style: .file))) of \(size.formatted(.byteCount(style: .file)))")
-        } else { parts.append(progress.formatted(.percent.precision(.fractionLength(0)))) }
-        // Early estimates swing too wildly to be useful.
-        if let started, progress < 1, now.timeIntervalSince(started) > 2 {
-            let left = now.timeIntervalSince(started) * (1 - progress) / progress
-            parts.append(Duration.seconds(max(left, 1).rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)) + " left")
-        }
-        return parts.joined(separator: ", ")
+    init(name: String, kind: Kind, result: URL? = nil, size: Int64 = 0, destination: String? = nil, trip: Trip? = nil, copy: Copy? = nil, work: @escaping Work, completion: @escaping (Error?) -> Void = { _ in }) {
+        self.name = name; self.kind = kind; self.result = result; self.size = size; self.destination = destination; self.trip = trip ?? Trip(); self.copy = copy; self.work = work; self.completion = completion
     }
 }
 
@@ -59,9 +45,11 @@ extension Transfer {
 final class TransferQueue {
     private(set) var all: [Transfer] = []
     var activeCount: Int { all.count { $0.isActive } }
+    @ObservationIgnored private weak var lastTrip: Trip?
     @ObservationIgnored private var awake: NSObjectProtocol?
 
     func add(_ t: Transfer) {
+        woke(t.trip)
         all.append(t)
         if t.kind.skipsLine { start(t) } else { startNext() }
     }
@@ -73,6 +61,7 @@ final class TransferQueue {
     /// Puts a failed transfer back in the line.
     func retry(_ t: Transfer) {
         guard !t.isActive, t.state != .done else { return }
+        woke(t.trip)
         t.progress = nil; t.started = nil
         t.state = .waiting
         if t.kind.skipsLine { start(t) } else { startNext() }
@@ -87,6 +76,9 @@ final class TransferQueue {
         }
     }
 
+    /// Forgets a trip that is over.
+    func remove(_ trip: Trip) { all.removeAll { $0.trip === trip && !$0.isActive } }
+
     func clearFinished() { all.removeAll { !$0.isActive } }
 
     /// Stops everything and waits for temporary files to be removed.
@@ -98,13 +90,16 @@ final class TransferQueue {
 
     private func startNext() {
         guard !all.contains(where: { $0.state == .running && !$0.kind.skipsLine }),
-              let t = all.first(where: { $0.state == .waiting }) else { return }
+              // A trip under way finishes before the next one starts.
+              let t = all.first(where: { $0.state == .waiting && $0.trip === lastTrip }) ?? all.first(where: { $0.state == .waiting }) else { return }
+        lastTrip = t.trip
         start(t)
     }
 
     private func start(_ t: Transfer) {
         t.state = .running
         t.started = .now
+        began(t.trip)
         updateAwake()
         t.task = Task {
             let gate = ProgressGate()
@@ -120,7 +115,7 @@ final class TransferQueue {
             }
             t.completion(failure)
             // Opened files are not something to keep a record of.
-            if t.kind == .open, t.state == .done || t.state == .cancelled { all.removeAll { $0 === t } }
+            if t.kind == .open, !parts(t.trip).contains(where: \.isActive) { all.removeAll { $0.trip === t.trip && ($0.state == .done || $0.state == .cancelled) } }
             startNext()
             updateAwake()
         }

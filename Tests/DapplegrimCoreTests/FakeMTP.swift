@@ -80,7 +80,7 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
             var d = Data(count: 8); d += Self.text("android.com"); d.add(UInt16(0)); d.add(UInt32(operations.count)); operations.forEach { d.add($0) }
             return (0x2001, d)
         case 0x1004: return (0x2001, Self.list(storages.map(\.0)))
-        case 0x1005: return (0x2001, Data(count: 14) + withUnsafeBytes(of: free.littleEndian) { Data($0) } + Data(count: 4) + Self.text(storages.first { $0.0 == p[0] }?.1 ?? "") + Self.text(""))
+        case 0x1005: return (0x2001, Data(count: 6) + withUnsafeBytes(of: UInt64(2 << 40).littleEndian) { Data($0) } + withUnsafeBytes(of: free.littleEndian) { Data($0) } + Data(count: 4) + Self.text(storages.first { $0.0 == p[0] }?.1 ?? "") + Self.text(""))
         case 0x1007: return (0x2001, Self.list(children(p[2] == .max ? 0 : p[2], p[0])))
         case 0x1008:
             guard let n = nodes[p[0]] else { return bad }

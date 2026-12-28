@@ -14,6 +14,10 @@ extension ADB {
         return files.filter { !$0.name.hasPrefix(Self.tempPrefix) }
     }
 
+    public func space(_ serial: String) async throws -> StorageSpace? {
+        Parse.space(try await shell(serial, .shared, "df -k /sdcard/").stdout)
+    }
+
     public func makeDirectory(_ serial: String, in dir: String, name: String, scope: Scope = .shared) async throws {
         guard Parse.isValidName(name) else { throw ADBError.invalidName(name) }
         let path = Parse.quote(Parse.join(dir, name))

@@ -22,6 +22,7 @@ public struct ADBPhone: PhoneFiles, PhoneTools {
 
     public func existing(_ dirs: [String]) async throws -> [String] { try await adb.existing(serial, dirs) }
     public func removableVolumes() async throws -> [String] { try await adb.removableVolumes(serial) }
+    public func space() async throws -> StorageSpace? { try await adb.space(serial) }
     public func recentFiles() async throws -> [RemoteFile] { try await adb.recentFiles(serial) }
 
     public func mediaIDs(directory: String) async throws -> [String: Int] { try await adb.mediaIDs(serial, directory: directory) }

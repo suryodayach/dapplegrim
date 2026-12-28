@@ -8,6 +8,7 @@ struct FileGridView: NSViewRepresentable {
     let model: AppModel
     let sections: [FileSection]
     let selection: Set<String>
+    let isSpent: Bool
     let iconSize: Double
     let refreshCount: Int
 
@@ -25,7 +26,7 @@ struct FileGridView: NSViewRepresentable {
         v.register(GridHeader.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader, withIdentifier: GridHeader.id)
         v.isSelectable = true
         v.allowsMultipleSelection = true
-        v.backgroundColors = [.controlBackgroundColor]
+        v.backgroundColors = [Brand.paper]
         v.dataSource = c; v.delegate = c
         v.coordinator = c
         v.registerForDraggedTypes([.fileURL])
@@ -35,10 +36,12 @@ struct FileGridView: NSViewRepresentable {
         let menu = NSMenu(); menu.delegate = c.actions; v.menu = menu
         c.grid = v
         let s = NSScrollView(); s.documentView = v; s.hasVerticalScroller = true
+        s.automaticallyAdjustsContentInsets = false; s.contentInsets.bottom = SelectionBar.room
+        s.drawsBackground = true; s.backgroundColor = Brand.paper
         return s
     }
 
-    func updateNSView(_ v: NSScrollView, context: Context) { context.coordinator.update(sections, selection, iconSize, refreshCount) }
+    func updateNSView(_ v: NSScrollView, context: Context) { context.coordinator.update(sections, selection, isSpent, iconSize, refreshCount) }
 
     final class Grid: NSCollectionView {
         weak var coordinator: Coordinator?
@@ -49,9 +52,12 @@ struct FileGridView: NSViewRepresentable {
 
         override func keyDown(with e: NSEvent) { if coordinator?.actions.key(e) != true { super.keyDown(with: e) } }
         override func mouseDown(with e: NSEvent) {
+            let p = indexPath(e.locationInWindow)
+            if coordinator?.actions.clickedSelected(p.flatMap { coordinator?.file($0) }, e, in: self) == true { return }
             super.mouseDown(with: e)
             if e.clickCount == 2, let p = indexPath(e.locationInWindow) { coordinator?.open(p) }
         }
+        override func magnify(with e: NSEvent) { coordinator.map { $0.model.browser.resizeIcons(by: $0.model.browser.iconSize * e.magnification) } }
         override func menu(for e: NSEvent) -> NSMenu? { menuPath = indexPath(e.locationInWindow); return super.menu(for: e) }
 
         // Drops are handled here because the delegate is never asked when the grid is empty.
@@ -59,10 +65,12 @@ struct FileGridView: NSViewRepresentable {
             var item: GridItem?
             if let p = indexPath(s.draggingLocation), coordinator?.file(p)?.isDirectory == true { item = self.item(at: p) as? GridItem }
             if item !== dropTarget { dropTarget?.isDropTarget = false; item?.isDropTarget = true; dropTarget = item }
+            coordinator?.actions.hover(s, over: item?.item?.file)
         }
         override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { draggingUpdated(s) }
         override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { target(s); return s.draggingPasteboard.fileURLs.isEmpty ? [] : .copy }
-        override func draggingExited(_ s: NSDraggingInfo?) { dropTarget?.isDropTarget = false; dropTarget = nil }
+        override func draggingExited(_ s: NSDraggingInfo?) { dropTarget?.isDropTarget = false; dropTarget = nil; coordinator?.actions.hover(nil) }
+        override func draggingEnded(_ s: NSDraggingInfo) { draggingExited(s) }
         override func prepareForDragOperation(_ s: NSDraggingInfo) -> Bool { true }
         override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
             let folder = dropTarget?.item?.file
@@ -80,6 +88,7 @@ struct FileGridView: NSViewRepresentable {
         private var sections: [FileSection] = []
         private var iconSize = 0.0
         private var refreshCount = 0
+        private var isSpent = false
 
         init(_ m: AppModel) {
             model = m
@@ -91,7 +100,7 @@ struct FileGridView: NSViewRepresentable {
         func file(_ p: IndexPath) -> RemoteFile? {
             sections.indices.contains(p.section) && sections[p.section].files.indices.contains(p.item) ? sections[p.section].files[p.item] : nil
         }
-        func open(_ p: IndexPath) { if let f = file(p) { model.open(f) } }
+        func open(_ p: IndexPath) { if let f = file(p) { model.openFromClick(f) } }
 
         private var clicked: [RemoteFile] {
             guard let grid, let p = grid.menuPath, let f = file(p) else { return [] }
@@ -100,7 +109,7 @@ struct FileGridView: NSViewRepresentable {
             return [f]
         }
 
-        func update(_ new: [FileSection], _ selection: Set<String>, _ size: Double, _ refresh: Int) {
+        func update(_ new: [FileSection], _ selection: Set<String>, _ spent: Bool, _ size: Double, _ refresh: Int) {
             guard let grid, let layout = grid.collectionViewLayout as? NSCollectionViewFlowLayout else { return }
             if size != iconSize {
                 iconSize = size
@@ -114,6 +123,10 @@ struct FileGridView: NSViewRepresentable {
                 }
             }
             if wanted != grid.selectionIndexPaths { grid.selectionIndexPaths = wanted }
+            if spent != isSpent {
+                isSpent = spent
+                for case let i as GridItem in grid.visibleItems() { i.isSpent = spent }
+            }
         }
 
         func numberOfSections(in v: NSCollectionView) -> Int { sections.count }
@@ -122,6 +135,7 @@ struct FileGridView: NSViewRepresentable {
         func collectionView(_ v: NSCollectionView, itemForRepresentedObjectAt p: IndexPath) -> NSCollectionViewItem {
             let cell = v.makeItem(withIdentifier: GridItem.id, for: p) as! GridItem
             if let f = file(p), let item = model.browser.item(f) { cell.show(item, model.thumbnails) }
+            cell.isSpent = isSpent
             return cell
         }
 
@@ -143,24 +157,25 @@ struct FileGridView: NSViewRepresentable {
         func collectionView(_ v: NSCollectionView, didSelectItemsAt p: Set<IndexPath>) { syncSelection() }
         func collectionView(_ v: NSCollectionView, didDeselectItemsAt p: Set<IndexPath>) { syncSelection() }
 
+        func collectionView(_ v: NSCollectionView, draggingSession s: NSDraggingSession, endedAt p: NSPoint, dragOperation op: NSDragOperation) { actions.dragEnded(op) }
         func collectionView(_ v: NSCollectionView, canDragItemsAt p: Set<IndexPath>, with e: NSEvent) -> Bool { true }
         func collectionView(_ v: NSCollectionView, pasteboardWriterForItemAt p: IndexPath) -> NSPasteboardWriting? { file(p).flatMap(actions.promise) }
     }
 }
 
-final class GridHeader: NSVisualEffectView {
+final class GridHeader: NSView {
     static let id = NSUserInterfaceItemIdentifier("GridHeader")
     let label = NSTextField(labelWithString: "")
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .headerView; blendingMode = .withinWindow
-        label.font = .systemFont(ofSize: 12, weight: .semibold)
-        label.textColor = .secondaryLabelColor
+        label.font = Brand.font(14, .bold)
+        label.textColor = Brand.heading
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18), label.centerYAnchor.constraint(equalTo: centerYAnchor)])
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirty: NSRect) { Brand.paper.setFill(); bounds.fill() }
 }
 
 final class GridItem: NSCollectionViewItem {
@@ -172,16 +187,19 @@ final class GridItem: NSCollectionViewItem {
     private let icon = NSImageView()
     private let name = NSTextField(labelWithString: "")
     private let play = NSImageView(image: NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Video")!)
+    private let check = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)!)
 
     override var isSelected: Bool { didSet { style() } }
     var isDropTarget = false { didSet { style() } }
+    var isSpent = false { didSet { if isSpent != oldValue { style() } } }
 
     override func loadView() {
         view = NSView()
         tile.wantsLayer = true
-        tile.layer?.cornerRadius = 8
+        tile.layer?.cornerRadius = 14
+        tile.layer?.borderWidth = 0
         picture.wantsLayer = true
-        picture.layer?.cornerRadius = 5
+        picture.layer?.cornerRadius = 10
         picture.layer?.masksToBounds = true
         picture.layer?.contentsGravity = .resizeAspectFill
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -193,7 +211,9 @@ final class GridItem: NSCollectionViewItem {
         name.cell?.truncatesLastVisibleLine = true
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for v in [tile, name] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
-        for v in [picture, icon, play] { v.translatesAutoresizingMaskIntoConstraints = false; tile.addSubview(v) }
+        check.symbolConfiguration = .init(pointSize: 20, weight: .bold).applying(.init(paletteColors: [Brand.ink, Brand.orange]))
+        check.isHidden = true
+        for v in [picture, icon, play, check] { v.translatesAutoresizingMaskIntoConstraints = false; tile.addSubview(v) }
         NSLayoutConstraint.activate([
             tile.topAnchor.constraint(equalTo: view.topAnchor), tile.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tile.trailingAnchor.constraint(equalTo: view.trailingAnchor), tile.heightAnchor.constraint(equalTo: tile.widthAnchor),
@@ -202,6 +222,7 @@ final class GridItem: NSCollectionViewItem {
             icon.centerXAnchor.constraint(equalTo: tile.centerXAnchor), icon.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
             icon.widthAnchor.constraint(equalTo: tile.widthAnchor, multiplier: 0.62), icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
             play.centerXAnchor.constraint(equalTo: tile.centerXAnchor), play.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
+            check.topAnchor.constraint(equalTo: tile.topAnchor, constant: 9), check.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -9),
             name.topAnchor.constraint(equalTo: tile.bottomAnchor, constant: 3), name.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 2),
             name.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -2),
         ])
@@ -238,10 +259,13 @@ final class GridItem: NSCollectionViewItem {
     }
 
     private func style() {
-        let on = isSelected || isDropTarget
+        let on = isSelected && !isSpent || isDropTarget, faint = isSelected && !on
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
-            tile.layer?.backgroundColor = on ? NSColor.controlAccentColor.cgColor : nil
+            tile.layer?.backgroundColor = on ? Brand.orange.withAlphaComponent(0.16).cgColor : nil
+            tile.layer?.borderColor = Brand.orange.withAlphaComponent(faint ? 0.45 : 1).cgColor
+            tile.layer?.borderWidth = on ? 3 : faint ? 1.5 : 0
         }
-        name.textColor = on ? .controlAccentColor : .labelColor
+        check.isHidden = !isSelected || isSpent
+        name.font = .systemFont(ofSize: 12, weight: on ? .semibold : .regular)
     }
 }

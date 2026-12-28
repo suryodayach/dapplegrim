@@ -13,8 +13,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         self.model = model
         super.init()
         let b = model.browser
-        let one = { b.selected.count == 1 }, some = { !b.selection.isEmpty }, ready = { model.devices.connection != nil }
-        add("Dapplegrim", [system("About Dapplegrim", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(),
+        let one = { b.selected.count == 1 && !b.isSpent }, some = { !b.selection.isEmpty && !b.isSpent }, ready = { model.devices.connection != nil }
+        add("Dapplegrim", [system("About Dapplegrim", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+                           item("Check for Updates…", "", { true }) { model.updates.checkNow() }, .separator(),
                            system("Hide Dapplegrim", #selector(NSApplication.hide(_:)), "h"), system("Quit Dapplegrim", #selector(NSApplication.terminate(_:)), "q")])
         add("File", [item("New Folder…", "N", ready) { model.newFolder() },
                      item("Send Files to Phone…", "o", ready) { model.pickAndUpload() },
@@ -28,7 +29,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
                      item("Delete…", "\u{8}", some) { model.delete(b.selected) }, .separator(),
                      system("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         add("Edit", [system("Cut", #selector(NSText.cut(_:)), "x"), system("Copy", #selector(NSText.copy(_:)), "c"),
-                     system("Paste", #selector(NSText.paste(_:)), "v"), system("Select All", #selector(NSText.selectAll(_:)), "a")])
+                     system("Paste", #selector(NSText.paste(_:)), "v"), system("Select All", #selector(NSText.selectAll(_:)), "a"), .separator(),
+                     item("Filter This Folder", "f", ready) { b.isSearching = true }])
         let sort = submenu("Sort By", Arrangement.Sort.allCases.map { s in
             item(s.title, "", checked: { b.arrangement.sort == s }) { b.arrangement.sort = s }
         } + [.separator(), item("Ascending", "", checked: { b.arrangement.ascending }) { b.arrangement.ascending = true },
@@ -37,7 +39,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             item(g.title, "", checked: { b.arrangement.group == g }) { b.arrangement.group = g }
         })
         add("View", [item("as List", "1", checked: { b.viewMode == .list }) { b.viewMode = .list },
-                     item("as Grid", "2", checked: { b.viewMode == .grid }) { b.viewMode = .grid }, .separator(), sort, group, .separator(),
+                     item("as Grid", "2", checked: { b.viewMode == .grid }) { b.viewMode = .grid }, .separator(),
+                     item("Larger Pictures", "+", { b.viewMode == .grid }) { b.resizeIcons(by: 30) },
+                     item("Smaller Pictures", "-", { b.viewMode == .grid }) { b.resizeIcons(by: -30) }, .separator(), sort, group, .separator(),
                      item("Show Hidden Files", ".", checked: { b.showHidden }) { b.showHidden.toggle() },
                      item("Refresh", "r", ready) { model.refresh() }])
         add("Go", [item("Back", "[", { !b.history.isEmpty }) { b.back() },

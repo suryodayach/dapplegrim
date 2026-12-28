@@ -81,6 +81,13 @@ public final class MTPPhone: PhoneFiles {
 
     public func removableVolumes() async throws -> [String] { try await ask { s in try Self.roots(s).dropFirst().map(\.path) } }
 
+    public func space() async throws -> StorageSpace? {
+        try await ask { s in
+            guard let main = try Self.roots(s).first?.storage, let x = try s.storages().first(where: { $0.id == main }) else { return nil }
+            return StorageSpace(total: Int64(clamping: x.total), free: Int64(clamping: x.free))
+        }
+    }
+
     public func recentFiles() async throws -> [RemoteFile] {
         let since = Date.now.addingTimeInterval(-30 * 86400)
         var folders = try await existing(["DCIM", "Pictures", "Movies", "Download", "Recordings"].map { Self.home + "/" + $0 }), found: [RemoteFile] = []

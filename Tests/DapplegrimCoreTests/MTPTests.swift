@@ -150,6 +150,7 @@ final class MTPTests: XCTestCase {
         fake.storages = [(0x0002_0001, "SanDisk/Card")] + storages
         fake.add(30, "song.mp3", Data("la".utf8), storage: 0x0002_0001)
         let volumes = try await phone.removableVolumes(); XCTAssertEqual(volumes, ["/storage/SanDisk-Card"])
+        let space = try await phone.space(); XCTAssertEqual(space, StorageSpace(total: 2 << 40, free: 1 << 40))
         let card = try await phone.list(volumes[0]).map(\.path); XCTAssertEqual(card, ["/storage/SanDisk-Card/song.mp3"])
         let main = try await phone.list("/sdcard").count; XCTAssertEqual(main, 2)
     }
