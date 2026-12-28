@@ -3,6 +3,7 @@ import Foundation
 public enum ADBError: LocalizedError, Equatable {
     case adbNotFound
     case timedOut
+    case locked
     case alreadyExists(String)
     case invalidName(String)
     case failed(String)
@@ -11,6 +12,7 @@ public enum ADBError: LocalizedError, Equatable {
         switch self {
         case .adbNotFound: "adb was not found. Install Android platform-tools, or choose adb in Settings."
         case .timedOut: "The phone did not respond in time."
+        case .locked: "Unlock the phone to see its files."
         case .alreadyExists(let n): "“\(n)” already exists."
         case .invalidName(let n): "“\(n)” is not a valid name."
         case .failed(let m): m

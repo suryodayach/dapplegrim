@@ -58,18 +58,34 @@ final class PhoneWithoutDebuggingTests: XCTestCase {
         XCTAssertFalse(model.transfers.all.contains { $0.kind == .install })
     }
 
+    func testFilesAppearOnceUnlocked() async throws {
+        let lock = Lock(), phone = FolderPhone(root: folder.appendingPathComponent("phone"), lock: lock)
+        lock.isLocked = true
+        model.unlockPause = .milliseconds(20)
+        model.devices.standIn = { Connection(serial: $0, files: phone, tools: nil) }
+        model.devices.apply([], []); model.devices.apply([Device(serial: "L", state: .ready, model: "edge")], [])
+        try await wait("message") { self.model.browser.loadError == "Unlock the phone to see its files." }
+        lock.isLocked = false
+        try await wait("files") { self.model.browser.loadError == nil && self.model.browser.sections.flatMap(\.files).map(\.name) == ["Download"] && self.model.shortcuts == [AppModel.downloads] }
+    }
+
     func testNoScreenshot() async throws {
         model.takeScreenshot(in: folder, reveal: false)
         XCTAssertTrue(model.transfers.all.isEmpty)
     }
 }
 
+private final class Lock: @unchecked Sendable { var isLocked = false }
+
 private struct FolderPhone: PhoneFiles {
     let root: URL
+    var lock = Lock()
+    private func check() throws { if lock.isLocked { throw ADBError.locked } }
     private func url(_ path: String) -> URL { root.appendingPathComponent(path) }
 
     func list(_ dir: String) async throws -> [RemoteFile] {
-        try FileManager.default.contentsOfDirectory(atPath: url(dir).path).map { name in
+        try check()
+        return try FileManager.default.contentsOfDirectory(atPath: url(dir).path).map { name in
             let path = Parse.join(dir, name), a = try FileManager.default.attributesOfItem(atPath: url(path).path)
             return RemoteFile(path: path, isDirectory: a[.type] as? FileAttributeType == .typeDirectory,
                               size: (a[.size] as? NSNumber)?.int64Value ?? 0, modified: a[.modificationDate] as? Date ?? .distantPast)
@@ -89,8 +105,8 @@ private struct FolderPhone: PhoneFiles {
         try FileManager.default.copyItem(at: url(remote), to: destination)
     }
     func recover(_ uploads: [UnfinishedUpload]) async throws {}
-    func existing(_ dirs: [String]) async throws -> [String] { dirs.filter { FileManager.default.fileExists(atPath: url($0).path) } }
-    func removableVolumes() async throws -> [String] { [] }
+    func existing(_ dirs: [String]) async throws -> [String] { try check(); return dirs.filter { FileManager.default.fileExists(atPath: url($0).path) } }
+    func removableVolumes() async throws -> [String] { try check(); return [] }
     func recentFiles() async throws -> [RemoteFile] { [] }
     func mediaIDs(directory: String) async throws -> [String: Int] { [:] }
     func thumbnail(_ file: RemoteFile, maxPixel: Int, mediaID: @Sendable () async -> Int?) async throws -> Thumbnail? { nil }

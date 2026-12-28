@@ -10,6 +10,9 @@ struct Connection: Sendable {
     let tools: (any PhoneTools)?
 }
 
+/// What someone wants to use the app for, which decides how their phone is set up.
+enum SetupWay: String { case files, everything }
+
 /// Keeps track of which phones are plugged in, and how to reach each one: through adb when USB
 /// debugging is on, and otherwise through the phone's own File transfer mode.
 @MainActor @Observable
@@ -24,7 +27,12 @@ final class DeviceStore {
     /// A phone had USB debugging on at some point since the app opened, so quitting reminds about it.
     @ObservationIgnored private(set) var sawDebugging = false
     /// The setup guide is open on top of another device's files.
-    var isSettingUp = false
+    var isSettingUp = false { didSet { if !isSettingUp { wayForNow = nil } } }
+    private var chosenWay: SetupWay?
+    /// Set while the guide is open to turn on USB debugging for a phone that already shares its files.
+    private var wayForNow: SetupWay?
+    private var pluggedInBrand: String?
+    @ObservationIgnored private let defaults: UserDefaults
     var hiddenNotice: String?
     /// Nobody moves files to an emulator, and one that is open would hide the setup guide from a
     /// phone that isn't showing up. The tests run on emulators, and so can anyone working on the app:
@@ -36,14 +44,34 @@ final class DeviceStore {
     private var sharing: [String: MTPPhone] = [:]
     @ObservationIgnored var share: (String) -> MTPPhone = { MTPPhone(serial: $0) }
 
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        chosenWay = defaults.string(forKey: "setupWay").flatMap(SetupWay.init)
+    }
+
+    /// Until someone chooses, a phone that has USB debugging on shows what they are after.
+    var way: SetupWay {
+        get { wayForNow ?? chosenWay ?? (awaitingApproval != nil || unlisted?.debuggingOn == true ? .everything : .files) }
+        set {
+            if wayForNow != nil { wayForNow = newValue; return }
+            chosenWay = newValue
+            defaults.set(newValue.rawValue, forKey: "setupWay")
+        }
+    }
+    func setUpDebugging() { wayForNow = .everything; isSettingUp = true }
+    /// The maker of a phone that is plugged in, as the setup guide lists it.
+    var brand: String? { unlisted?.brand ?? pluggedInBrand }
+
     var current: Device? { all.first { $0.serial == selected } }
     /// Everything shown except emulators, which never need setting up.
     var phones: [Device] { all.filter { !$0.serial.hasPrefix("emulator-") } }
+    /// Phones adb can see, whether or not it is allowed in yet.
+    var debuggingPhones: [Device] { phones.filter { sharing[$0.serial] == nil } }
     var awaitingApproval: Device? { phones.first { $0.state == .unauthorized } }
 
     /// What a plugged-in phone still needs, so it isn't hidden behind another device.
     var notice: String? {
-        if let unlisted, !unlisted.debuggingOn { return "\(unlisted.name) is plugged in, but USB debugging is off." }
+        if let unlisted, !unlisted.debuggingOn { return "\(unlisted.name) is plugged in, but isn’t sharing its files." }
         if awaitingApproval != nil { return "Your phone is waiting. Unlock it and tap Allow." }
         return nil
     }
@@ -100,12 +128,14 @@ final class DeviceStore {
     func apply(_ listed: [Device], _ attached: [USBPhone]) {
         var found = showsEmulators ? listed : listed.filter { !$0.serial.hasPrefix("emulator-") }
         let before = connection.map { [$0.serial, $0.tools == nil ? "sharing" : "debugging"] }
-        found += updateSharing(attached.filter { phone in !listed.contains { $0.serial == phone.serial } })
-        let wasReady = Set(all.filter { $0.state == .ready }.map(\.serial))
+        let shared = updateSharing(attached, listed)
+        found = found.filter { sharing[$0.serial] == nil } + shared
+        let wasReady = Set(debuggingPhones.filter { $0.state == .ready }.map(\.serial)), wasSharing = Set(sharing.keys)
         if found != all { all = found }
         note(attached)
         // The phone the user was just setting up is the one they want to see.
-        if isSettingUp, let phone = phones.first(where: { $0.state == .ready && !wasReady.contains($0.serial) }) {
+        let done = way == .files ? phones.filter { !wasSharing.contains($0.serial) } : debuggingPhones
+        if isSettingUp, let phone = done.first(where: { $0.state == .ready && !wasReady.contains($0.serial) }) {
             selected = phone.serial
             isSettingUp = false
         }
@@ -117,8 +147,13 @@ final class DeviceStore {
     }
 
     /// With debugging on, adb is about to list the phone or is waiting for the user to tap Allow.
-    private func updateSharing(_ attached: [USBPhone]) -> [Device] {
-        let usable = attached.filter { $0.sharesFiles && $0.serial != nil && (!$0.debuggingOn || adb == nil) }
+    /// Someone who said they only want to move files doesn't have to.
+    private func updateSharing(_ attached: [USBPhone], _ listed: [Device]) -> [Device] {
+        let usable = attached.filter { phone in
+            guard phone.sharesFiles, phone.serial != nil else { return false }
+            guard let state = listed.first(where: { $0.serial == phone.serial })?.state else { return !phone.debuggingOn || adb == nil }
+            return state != .ready && (wayForNow ?? chosenWay) == .files
+        }
         let serials = Set(usable.compactMap(\.serial))
         for (serial, phone) in sharing where !serials.contains(serial) {
             sharing[serial] = nil
@@ -133,7 +168,9 @@ final class DeviceStore {
         let missing = attached.filter { phone in !all.contains { $0.serial == phone.serial } }
         let phone = missing.first { !$0.debuggingOn } ?? missing.first
         if phone != unlisted { unlisted = phone }
-        if phones.contains(where: { sharing[$0.serial] == nil }) || attached.contains(where: \.debuggingOn) { sawDebugging = true }
+        let maker = attached.lazy.compactMap(\.brand).first
+        if maker != pluggedInBrand { pluggedInBrand = maker }
+        if !debuggingPhones.isEmpty || attached.contains(where: \.debuggingOn) { sawDebugging = true }
     }
 
     func locateADB() { adb = ADB.locate(custom: UserDefaults.standard.string(forKey: "adbPath")) }

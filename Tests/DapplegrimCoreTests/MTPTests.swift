@@ -146,7 +146,7 @@ final class MTPTests: XCTestCase {
     func testLockedPhoneAndMemoryCard() async throws {
         let storages = fake.storages
         fake.storages = []
-        await fails("Unlock it") { _ = try await phone.list("/sdcard") }
+        await fails("Unlock the phone") { _ = try await phone.list("/sdcard") }
         fake.storages = [(0x0002_0001, "SanDisk/Card")] + storages
         fake.add(30, "song.mp3", Data("la".utf8), storage: 0x0002_0001)
         let volumes = try await phone.removableVolumes(); XCTAssertEqual(volumes, ["/storage/SanDisk-Card"])

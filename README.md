@@ -12,8 +12,8 @@ Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 - See photos and videos as a grid of thumbnails, or everything as a list
 - Sort by name, date, size or kind, and group by kind, date or size
 - Press Space to preview a file without saving it
-- Take a screenshot of the phone's screen, saved to your Mac's Downloads
-- Drop an APK on the Dock icon to install it
+- Take a screenshot of the phone's screen, saved to your Mac's Downloads (needs USB debugging)
+- Drop an APK on the Dock icon to install it (needs USB debugging)
 
 Files are copied under a temporary name and renamed once complete, so a cancelled
 transfer does not leave a broken file behind.
@@ -48,17 +48,32 @@ read, and you can build it yourself as shown below.
 
 ## Requirements
 
-macOS 14 or later, and a phone with USB debugging on. The app walks you through it.
-It uses the `adb` you already have, or downloads Google's official one after you
-agree. `adb` is not included in this repository or the app.
+macOS 14 or later, an Android phone and a USB cable. There are two ways to connect,
+and the app walks you through both:
 
+| | Just move files | Everything |
+|---|---|---|
+| **On the phone** | Choose **File transfer** when you plug it in | Turn on USB debugging once |
+| **Browse, send, save, rename, delete** | Yes | Yes |
+| **Screenshots and installing APKs** | No | Yes |
+| **Previews of videos** | No | Yes |
+
+You can start with the first and add the second later, with **File → Set Up USB
+Debugging**. When both are on, Dapplegrim uses USB debugging.
+
+Just moving files needs nothing else. It has only been tried on a Motorola so far, so
+please [open an issue](https://github.com/suryodayach/dapplegrim/issues) if your phone
+doesn't work. Files over 32 MB sent this way get the date they were sent.
+
+For USB debugging, Dapplegrim uses the `adb` you already have, or downloads Google's
+official one after you agree. `adb` is not included in this repository or the app.
 A computer you approve for USB debugging can read files and install apps on the
 phone. Only approve your own, and turn USB debugging off when you are finished.
 Dapplegrim reminds you when you quit.
 
 Closing the window asks whether to quit or keep Dapplegrim running. It stays in the Dock and the menu bar.
 
-![The setup guide, showing that a phone is plugged in with USB debugging off](docs/setup.png)
+![The setup guide, with a choice between just moving files and everything](docs/setup.png)
 
 ## Uninstall
 
@@ -89,17 +104,18 @@ follow Install above.
 
     scripts/test.sh                            # no phone needed
     scripts/test.sh emulator-5554              # also runs on a device
+    DAPPLEGRIM_TEST_MTP=<serial> scripts/test.sh   # a phone with File transfer and USB debugging both on
 
 The app itself leaves emulators out. To see them while working on Dapplegrim:
 
     defaults write org.dapplegrim.Dapplegrim showEmulators -bool YES
 
-Device tests write only to new `dapplegrim-test-*` items and remove them. The
+Device tests write only to new `dapplegrim-test-*` and `dapplegrim-mtp-test-*` items and remove them. The
 private storage test uses the cache folder of the first debuggable app it finds.
 
 ## Code layout
 
-- `Sources/DapplegrimCore`: talking to the phone through adb, plus sorting and grouping. No interface code.
+- `Sources/DapplegrimCore`: talking to the phone, through adb (`ADB`) or its File transfer mode (`MTP`), plus sorting and grouping. No interface code.
 - `Sources/Dapplegrim/Model`: devices, the open folder, the transfer queue, thumbnails and previews.
 - `Sources/Dapplegrim/Views`: the window and menu bar panel. `Views/Files` has the list and grid.
 

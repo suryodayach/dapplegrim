@@ -25,7 +25,7 @@ final class UnlistedPhoneTests: XCTestCase {
         try XCTSkipIf(store.adb == nil, "needs adb")
         store.apply([emulator], [try phone("B", debugging: false)])
         XCTAssertEqual(store.selected, "emulator-5554")
-        XCTAssertEqual(store.notice, "motorola edge 60 pro is plugged in, but USB debugging is off.")
+        XCTAssertEqual(store.notice, "motorola edge 60 pro is plugged in, but isn’t sharing its files.")
         store.isSettingUp = true
         store.apply([emulator], [])
         store.apply([emulator, Device(serial: "B", state: .unauthorized, model: nil)], [try phone("B", debugging: true)])
@@ -59,7 +59,10 @@ final class UnlistedPhoneTests: XCTestCase {
     func testGuideShowsThePhone() throws {
         let saved = UserDefaults.standard.string(forKey: "phoneBrand")
         defer { UserDefaults.standard.set(saved, forKey: "phoneBrand") }
-        let model = AppModel()
+        let suite = "dapplegrim-guide-" + UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("everything", forKey: "setupWay")
+        let model = AppModel(defaults: defaults)
         model.devices.locateADB()
         model.devices.note([try phone("B", debugging: false)])
         let view = NSHostingView(rootView: SetupGuide(model: model).frame(width: 700, height: 640))
