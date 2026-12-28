@@ -34,7 +34,7 @@ Or install it by hand:
 Installed by hand, macOS blocks Dapplegrim the first time. Apple has not checked the
 app, because that needs a paid developer account.
 
-<img src="docs/not-opened.png" width="254" alt="The macOS message that says Dapplegrim was not opened, with the buttons Move to Trash and Done">
+<img src="docs/not-opened.png" width="260" alt="The macOS message that says Dapplegrim was not opened, with the buttons Move to Trash and Done">
 
 1. Click **Done**, not Move to Trash.
 2. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
