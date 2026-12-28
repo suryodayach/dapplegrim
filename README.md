@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="Dapplegrim's icon, a white dappled horse with an orange mane">
+
 # Dapplegrim
 
 Android file transfer for Mac. Called Droidferry up to version 0.1.3.

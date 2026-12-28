@@ -1,4 +1,4 @@
-// Draws Resources/AppIcon.icns. Run: swift scripts/make-icon.swift
+// Draws Resources/AppIcon.icns and the README's docs/icon.png. Run: swift scripts/make-icon.swift
 import AppKit
 
 func color(_ hex: Int) -> NSColor {
@@ -71,6 +71,7 @@ for s in [16, 32, 128, 256, 512] {
     try draw(s).write(to: set.appendingPathComponent("icon_\(s)x\(s).png"))
     try draw(s * 2).write(to: set.appendingPathComponent("icon_\(s)x\(s)@2x.png"))
 }
+try draw(256).write(to: URL(fileURLWithPath: "docs/icon.png"))
 let p = Process()
 p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 p.arguments = ["-c", "icns", set.path, "-o", "Resources/AppIcon.icns"]
