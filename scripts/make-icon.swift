@@ -1,29 +1,66 @@
 // Draws Resources/AppIcon.icns. Run: swift scripts/make-icon.swift
 import AppKit
 
+func color(_ hex: Int) -> NSColor {
+    NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+}
+
+/// A smooth closed shape through the points. Those listed in `sharp` stay corners.
+func blob(_ pts: [(CGFloat, CGFloat)], sharp: Set<Int>, k: CGFloat = 0.17) -> NSBezierPath {
+    let n = pts.count, path = NSBezierPath()
+    func slope(_ i: Int) -> (CGFloat, CGFloat) {
+        if sharp.contains(i) { return (0, 0) }
+        let a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n]
+        return ((b.0 - a.0) * k, (b.1 - a.1) * k)
+    }
+    path.move(to: NSPoint(x: pts[0].0, y: pts[0].1))
+    for i in 0..<n {
+        let j = (i + 1) % n, from = slope(i), to = slope(j)
+        path.curve(to: NSPoint(x: pts[j].0, y: pts[j].1), controlPoint1: NSPoint(x: pts[i].0 + from.0, y: pts[i].1 + from.1),
+                   controlPoint2: NSPoint(x: pts[j].0 - to.0, y: pts[j].1 - to.1))
+    }
+    path.close()
+    return path
+}
+
+func dot(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) { NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)).fill() }
+
+/// Dapplegrim, the dappled horse. Points are on a 1024 grid that counts down from the top.
+func drawHorse() {
+    let white = color(0xF4F7F6), dark = color(0x0D4A57)
+    color(0xBFDAD6).setFill() // The far ear.
+    blob([(420,172),(404,240),(424,326),(490,300),(476,222)], sharp: [0]).fill()
+    white.setFill()
+    let body = blob([(520,266),(456,300),(402,378),(330,492),(256,596),(226,656),(240,722),(292,744),(348,724),(392,694),(462,692),(540,664),(596,616),(660,690),(724,790),(770,900),(790,1000),(1010,1000),(1010,640),(930,490),(800,350),(650,272)], sharp: [12,16,17,18])
+    body.fill()
+    NSGraphicsContext.saveGraphicsState()
+    body.addClip()
+    color(0x9CCBC5).setFill()
+    for (x, y, r) in [(742,610,24),(820,672,32),(752,716,22),(842,776,26),(890,600,22),(800,850,24),(894,850,22)] as [(CGFloat, CGFloat, CGFloat)] { dot(x, y, r) }
+    NSGraphicsContext.restoreGraphicsState()
+    // The mane starts between the ears, so the near ear goes on top of it.
+    color(0xF9943D).setFill()
+    blob([(414,392),(428,310),(462,236),(520,204),(610,206),(730,240),(850,330),(950,450),(1010,600),(1010,720),(930,640),(906,560),(880,600),(806,520),(790,460),(752,500),(684,420),(660,366),(624,384),(566,330),(490,318)], sharp: [0,8,9,10,11,12,13,14,15,16,17,18], k: 0.16).fill()
+    white.setFill()
+    blob([(540,150),(504,220),(500,300),(528,350),(572,318),(590,232)], sharp: [0]).fill()
+    dark.setFill()
+    dot(452, 436, 24); dot(276, 658, 13)
+}
+
 func draw(_ px: Int) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let t = NSAffineTransform(); t.scale(by: CGFloat(px) / 1024); t.concat()
-    let tile = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 186, yRadius: 186)
-    NSGradient(starting: NSColor(srgbRed: 0.05, green: 0.36, blue: 0.42, alpha: 1), ending: NSColor(srgbRed: 0.13, green: 0.68, blue: 0.62, alpha: 1))!.draw(in: tile, angle: 90)
-    // A phone, with one arrow going in and one coming out.
-    let phone = NSBezierPath(roundedRect: NSRect(x: 342, y: 212, width: 340, height: 600), xRadius: 62, yRadius: 62)
-    NSColor.white.setFill(); phone.fill()
-    NSColor(srgbRed: 0.05, green: 0.36, blue: 0.42, alpha: 1).setFill()
-    NSBezierPath(roundedRect: NSRect(x: 462, y: 246, width: 100, height: 14), xRadius: 7, yRadius: 7).fill()
-    func arrow(y: CGFloat, right: Bool, _ color: NSColor) {
-        let p = NSBezierPath()
-        p.move(to: NSPoint(x: -240, y: -30)); p.line(to: NSPoint(x: 90, y: -30)); p.line(to: NSPoint(x: 90, y: -95)); p.line(to: NSPoint(x: 240, y: 0))
-        p.line(to: NSPoint(x: 90, y: 95)); p.line(to: NSPoint(x: 90, y: 30)); p.line(to: NSPoint(x: -240, y: 30)); p.close()
-        let m = NSAffineTransform(); m.translateX(by: 512, yBy: y); if !right { m.scaleX(by: -1, yBy: 1) }
-        p.transform(using: m as AffineTransform)
-        p.lineJoinStyle = .round; p.lineWidth = 34
-        NSColor.white.setStroke(); p.stroke(); color.setFill(); p.fill()
-    }
-    arrow(y: 632, right: true, NSColor(srgbRed: 0.98, green: 0.58, blue: 0.24, alpha: 1))
-    arrow(y: 418, right: false, NSColor(srgbRed: 0.07, green: 0.47, blue: 0.50, alpha: 1))
+    let context = NSGraphicsContext(bitmapImageRep: rep)!
+    NSGraphicsContext.current = context
+    let scale = CGFloat(px) / 1024, t = NSAffineTransform()
+    t.translateX(by: 0, yBy: CGFloat(px)); t.scaleX(by: scale, yBy: -scale); t.concat()
+    let tile = NSRect(x: 100, y: 100, width: 824, height: 824)
+    NSBezierPath(roundedRect: tile, xRadius: 186, yRadius: 186).addClip()
+    // One layer, so the rounded edge is cut once and the background doesn't show around the horse.
+    context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+    NSGradient(starting: color(0x22AE9E), ending: color(0x0D5C6B))!.draw(in: tile, angle: 90)
+    drawHorse()
+    context.cgContext.endTransparencyLayer()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
