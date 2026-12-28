@@ -18,8 +18,9 @@ public final class MTPPhone: PhoneFiles {
         do { return try await link.run(in: id, work) } catch let error as MTPError {
             switch error {
             case .badHandle: throw ADBError.failed("That file or folder is no longer on the phone.")
+            case .refused(MTPCode.full): throw ADBError.failed("The phone’s storage is full.")
             case .refused: throw ADBError.failed("The phone refused. Unlock it and try again.")
-            case .broken: throw ADBError.failed("The phone stopped responding. Unlock it, and check that its USB mode is still File transfer.")
+            case .broken: throw ADBError.failed("The phone stopped responding. Unlock it, and check that its USB mode is still File transfer. If that doesn’t help, unplug it and plug it back in.")
             }
         }
     }
@@ -181,12 +182,186 @@ public final class MTPPhone: PhoneFiles {
 
     // MARK: Changing files on the phone
 
-    private static let readOnly = ADBError.failed("Changing files on the phone needs USB debugging for now.")
-    public func makeDirectory(in dir: String, name: String) async throws { throw Self.readOnly }
-    public func rename(_ file: RemoteFile, to name: String) async throws { throw Self.readOnly }
-    public func delete(_ files: [RemoteFile]) async throws { throw Self.readOnly }
+    /// Looks at the phone afresh first, so a change never lands on a file that has since moved.
+    /// Unlike reading, this never tries twice: the first try may have worked without saying so.
+    private func change<T: Sendable>(_ work: @escaping @Sendable (MTPSession) throws -> T) async throws -> T {
+        let id = try await ask { s in _ = try s.storages(); return s.id }
+        return try await ask(in: id) { s in
+            s.known = [:]
+            // What was found on the way may not be true any more either.
+            defer { s.known = [:] }
+            return try work(s)
+        }
+    }
+
+    /// Everything in a folder, by lowercased name, because shared storage ignores case.
+    private static func names(_ s: MTPSession, in dir: String) throws -> [String: (file: RemoteFile, handle: UInt32)] {
+        Dictionary(try list(s, dir).map { ($0.file.name.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private static func check(_ name: String) throws {
+        guard Parse.isValidName(name), name.utf16.count <= 254 else { throw ADBError.invalidName(name) }
+    }
+
+    public func makeDirectory(in dir: String, name: String) async throws {
+        try Self.check(name)
+        try await change { s in
+            let place = try Self.locate(s, dir)
+            guard try Self.names(s, in: dir)[name.lowercased()] == nil else { throw ADBError.alreadyExists(name) }
+            _ = try s.create(name, isFolder: true, in: place.handle, storage: place.storage)
+        }
+    }
+
+    public func rename(_ file: RemoteFile, to name: String) async throws {
+        try Self.check(name)
+        guard name != file.name else { return }
+        let dir = (file.path as NSString).deletingLastPathComponent
+        try await change { s in
+            let all = try Self.names(s, in: dir)
+            guard let mine = all[file.name.lowercased()], mine.file.name == file.name else { throw MTPError.badHandle }
+            if name.lowercased() == file.name.lowercased() {
+                try s.rename(mine.handle, to: ADB.tempPrefix + UUID().uuidString)
+                do { try s.rename(mine.handle, to: name) } catch { try? s.rename(mine.handle, to: file.name); throw error }
+                return
+            }
+            guard all[name.lowercased()] == nil else { throw ADBError.alreadyExists(name) }
+            try s.rename(mine.handle, to: name)
+        }
+    }
+
+    public func delete(_ files: [RemoteFile]) async throws {
+        for f in files { guard f.path.hasPrefix("/"), Parse.isValidName(f.name) else { throw ADBError.invalidName(f.name) } }
+        for (dir, group) in Dictionary(grouping: files, by: { ($0.path as NSString).deletingLastPathComponent }) {
+            try await change { s in
+                let all = try Self.names(s, in: dir)
+                for f in group {
+                    // Already gone is as good as deleted.
+                    guard let hit = all[f.name.lowercased()], hit.file.name == f.name else { continue }
+                    try s.delete(hit.handle)
+                }
+            }
+        }
+    }
+
+    // MARK: Mac to phone
+
+    private struct Item { let url: URL, name: String, isFolder: Bool, size: Int, modified: Date?, parent: Int? }
+
+    /// Everything to send, folders before what is in them.
+    private static func items(_ local: URL, name: String) throws -> [Item] {
+        var all: [Item] = []
+        func add(_ url: URL, _ name: String, _ parent: Int?, inside: Set<String>) throws {
+            try check(name)
+            let real = url.resolvingSymlinksInPath()
+            let a = try FileManager.default.attributesOfItem(atPath: real.path), type = a[.type] as? FileAttributeType
+            let date = a[.modificationDate] as? Date
+            if type == .typeDirectory {
+                guard !inside.contains(real.path) else { throw ADBError.failed("“\(name)” contains a link back to itself, so it can’t be sent.") }
+                let me = all.count
+                all.append(Item(url: real, name: name, isFolder: true, size: 0, modified: date, parent: parent))
+                for child in try FileManager.default.contentsOfDirectory(atPath: real.path).sorted() {
+                    try add(real.appendingPathComponent(child), child, me, inside: inside.union([real.path]))
+                }
+            } else if type == .typeRegular {
+                all.append(Item(url: real, name: name, isFolder: false, size: (a[.size] as? NSNumber)?.intValue ?? 0, modified: date, parent: parent))
+            }
+        }
+        try add(local, name, nil, inside: [])
+        guard !all.isEmpty else { throw ADBError.failed("“\(name)” isn’t a file or a folder.") }
+        return all
+    }
+
+    /// Sent in one go up to this size, which keeps the file's date. Bigger ones go in pieces, so that
+    /// they can be cancelled and folders can still be opened meanwhile, and get the date they were sent.
+    static let wholeLimit = 32 << 20
+
     public func push(_ local: URL, toDirectory dir: String, name: String, replace: Bool, id: UUID,
-                     progress: @escaping @Sendable (Double) -> Void) async throws { throw Self.readOnly }
-    /// Fails rather than doing nothing, so the clean-up is still remembered for next time.
-    public func recover(_ uploads: [UnfinishedUpload]) async throws { throw Self.readOnly }
+                     progress: @escaping @Sendable (Double) -> Void) async throws {
+        try Self.check(name)
+        let partial = ADB.partialPath(in: dir, id: id)
+        let items = try Self.items(local, name: (partial as NSString).lastPathComponent)
+        let total = items.reduce(0) { $0 + $1.size }
+        do {
+            let (place, session, inPieces) = try await change { s in
+                let place = try Self.locate(s, dir)
+                if let free = try s.storages().first(where: { $0.id == place.storage })?.free, free < UInt64(total) {
+                    throw ADBError.failed("There isn’t enough space on the phone. This needs \(Int64(total).formatted(.byteCount(style: .file))), and \(Int64(clamping: free).formatted(.byteCount(style: .file))) is free.")
+                }
+                return (place, s.id, s.writesInPieces)
+            }
+            var handles: [UInt32] = [], done = 0
+            for item in items {
+                try Task.checkCancellation()
+                let parent = item.parent.map { handles[$0] } ?? place.handle, before = done
+                if item.isFolder {
+                    handles.append(try await ask(in: session) { try $0.create(item.name, isFolder: true, in: parent, storage: place.storage) })
+                    continue
+                }
+                let file = try FileHandle(forReadingFrom: item.url)
+                defer { try? file.close() }
+                if item.size <= Self.wholeLimit || !inPieces {
+                    guard item.size < Int(UInt32.max) - 12 else { throw ADBError.failed("This phone can’t receive files over 4 GB without USB debugging.") }
+                    handles.append(try await ask(in: session) { s in
+                        let h = try s.create(item.name, isFolder: false, size: item.size, modified: item.modified, in: parent, storage: place.storage)
+                        var sent = 0
+                        try s.fill(length: item.size) {
+                            let data = try file.read(upToCount: min(1 << 20, item.size - sent)) ?? Data()
+                            sent += data.count
+                            if total > 0 { progress(Double(before + sent) / Double(total)) }
+                            return data
+                        }
+                        return h
+                    })
+                } else {
+                    let h = try await ask(in: session) { s in
+                        let h = try s.create(item.name, isFolder: false, in: parent, storage: place.storage)
+                        try s.fill(length: 0) { Data() }
+                        try s.beginEdit(h)
+                        return h
+                    }
+                    handles.append(h)
+                    var sent = 0
+                    while sent < item.size {
+                        let data = try file.read(upToCount: min(Int(Self.piece), item.size - sent)) ?? Data(), at = UInt64(sent)
+                        guard !data.isEmpty else { throw ADBError.failed("“\(item.url.lastPathComponent)” changed while it was being sent.") }
+                        try await ask(in: session) { try $0.write(data, to: h, at: at) }
+                        sent += data.count
+                        progress(Double(before + sent) / Double(total))
+                    }
+                    try await ask(in: session) { try $0.endEdit(h) }
+                }
+                done += item.size
+            }
+            let top = handles[0]
+            // One request to the link, so cancelling can't interrupt the swap halfway.
+            try await change { s in
+                guard s.id == session else { throw MTPError.broken("disconnected") }
+                let old = try Self.names(s, in: dir)[name.lowercased()]
+                guard let old else { return try s.rename(top, to: name) }
+                guard replace else { throw ADBError.alreadyExists(name) }
+                try s.rename(old.handle, to: ADB.tempPrefix + id.uuidString + ".old")
+                do { try s.rename(top, to: name) } catch { try? s.rename(old.handle, to: old.file.name); throw error }
+                try s.delete(old.handle)
+            }
+        } catch {
+            // Detached, because this has to happen after cancelling too.
+            await Task.detached { try? await self.delete([RemoteFile(path: partial, isDirectory: false, size: 0, modified: .now)]) }.value
+            throw error
+        }
+    }
+
+    public func recover(_ uploads: [UnfinishedUpload]) async throws {
+        for u in uploads where ADB.isPartial(u.partial) {
+            let dir = (u.partial as NSString).deletingLastPathComponent
+            let part = (u.partial as NSString).lastPathComponent, final = (u.final as NSString).lastPathComponent
+            try await change { s in
+                let all: [String: (file: RemoteFile, handle: UInt32)]
+                do { all = try Self.names(s, in: dir) } catch MTPError.refused(MTPCode.badHandle) { return }
+                if let old = all[(part.dropLast(".part".count) + ".old").lowercased()] {
+                    if all[final.lowercased()] != nil { try s.delete(old.handle) } else { try s.rename(old.handle, to: final) }
+                }
+                if let p = all[part.lowercased()] { try s.delete(p.handle) }
+            }
+        }
+    }
 }

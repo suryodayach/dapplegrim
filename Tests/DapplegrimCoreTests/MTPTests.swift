@@ -154,9 +154,127 @@ final class MTPTests: XCTestCase {
         let main = try await phone.list("/sdcard").count; XCTAssertEqual(main, 2)
     }
 
-    func testChangesAreRefusedClearly() async throws {
-        await fails("needs USB debugging") { try await phone.makeDirectory(in: "/sdcard", name: "x") }
-        await fails("needs USB debugging") { try await phone.recover([]) }
+    // MARK: Changing files
+
+    private func file(_ name: String, _ size: Int) throws -> URL {
+        let u = local.appendingPathComponent(name)
+        try Data((0..<size).map { UInt8(truncatingIfNeeded: $0 &* 7) }).write(to: u); return u
+    }
+    private let id = UUID()
+    private func send(_ u: URL, _ name: String, replace: Bool = false) async throws {
+        try await phone.push(u, toDirectory: "/sdcard/Download", name: name, replace: replace, id: id) { _ in }
+    }
+    private var start: [String] { ["DCIM/", "DCIM/Camera/", "Download/", "Download/empty.txt=0", "Download/genθ 窓.txt=5"] }
+
+    func testSendFilesAndFolders() async throws {
+        let dir = local.appendingPathComponent("Trip")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("sub/none"), withIntermediateDirectories: true)
+        try Data("abc".utf8).write(to: dir.appendingPathComponent("sub/a.txt"))
+        try await send(dir, "Trip"); try await send(file("nothing", 0), "nothing")
+        XCTAssertEqual(fake.tree, (start + ["Download/Trip/", "Download/Trip/sub/", "Download/Trip/sub/a.txt=3", "Download/Trip/sub/none/", "Download/nothing=0"]).sorted())
+        await fails("already exists") { try await self.send(self.file("x", 4), "NOTHING") }
+        XCTAssertEqual(fake.nodes.count, 10)
+    }
+
+    func testBigFilesGoInPieces() async throws {
+        let size = MTPPhone.wholeLimit + 5_000_001, u = local.appendingPathComponent("big")
+        var data = Data(count: size); data[size - 1] = 9; data[MTPPhone.wholeLimit] = 7
+        try data.write(to: u)
+        fake.piece = 1 << 20
+        try await send(u, "big.bin")
+        XCTAssertEqual(fake.nodes.values.first { $0.name == "big.bin" }?.data, data)
+        XCTAssertEqual(fake.log.filter { $0 == 0x95C2 }.count, 10)
+    }
+
+    /// The phone has to get as many bytes as it was promised, or it stops answering.
+    func testFileThatCannotBeReadWhileSending() async throws {
+        struct Gone: Error {}
+        let link = MTPLink { [fake] in fake!.connect() }
+        try await link.run { s in
+            let storage = try s.storages()[0].id, h = try s.create("half", isFolder: false, size: 3_000_000, in: 1, storage: storage)
+            var n = 0
+            XCTAssertThrowsError(try s.fill(length: 3_000_000) { n += 1; if n > 1 { throw Gone() }; return Data(count: 1_000_000) }) { XCTAssertTrue($0 is Gone) }
+            try s.delete(h)
+            XCTAssertEqual(try s.children(of: 1, storage: storage).count, 2)
+        }
+        XCTAssertEqual(fake.opened, 1); XCTAssertGreaterThan(fake.sizes.count, 2)
+    }
+
+    func testReplaceSwapsAndPutsBack() async throws {
+        fake.refusedNames = ["empty.txt"]
+        await fails("refused") { try await self.send(self.file("n", 8), "empty.txt", replace: true) }
+        // The original can't get its name back either while that name is refused, so clean-up has to do it later.
+        XCTAssertTrue(fake.tree.contains("Download/.dapplegrim-\(id.uuidString).old=0"), "\(fake.tree)")
+        fake.refusedNames = []
+        let left = UnfinishedUpload(partial: ADB.partialPath(in: "/sdcard/Download", id: id), final: "/sdcard/Download/empty.txt")
+        try await phone.recover([left]); XCTAssertEqual(fake.tree, start)
+        try await send(file("n", 8), "empty.txt", replace: true)
+        XCTAssertEqual(fake.tree, start.map { $0 == "Download/empty.txt=0" ? "Download/empty.txt=8" : $0 })
+        try await phone.recover([left]); XCTAssertEqual(fake.nodes.count, 5)
+    }
+
+    /// Unplugged at every possible moment: the original or the new file is always there, whole, after the next connection.
+    func testUnpluggedAtAnyMomentWhileReplacing() async throws {
+        let new = try file("n", 8), left = UnfinishedUpload(partial: ADB.partialPath(in: "/sdcard/Download", id: id), final: "/sdcard/Download/empty.txt")
+        fake.piece = 1 << 20
+        var kept = 0, replaced = 0
+        for reads in 1..<200 {
+            let f = FakeMTP(); f.nodes = [1: .init(name: "Download", parent: 0, data: nil), 11: .init(name: "empty.txt", parent: 1, data: Data(count: 3))]
+            f.piece = 1 << 20
+            let p = MTPPhone(MTPLink { f.connect() })
+            f.readsLeft = reads
+            var finished = false
+            do { try await p.push(new, toDirectory: "/sdcard/Download", name: "empty.txt", replace: true, id: id) { _ in }; finished = true } catch {}
+            f.readsLeft = .max
+            try await p.recover([left])
+            if f.tree == ["Download/", "Download/empty.txt=3"] { kept += 1; XCTAssertFalse(finished) }
+            else { XCTAssertEqual(f.tree, ["Download/", "Download/empty.txt=8"], "after \(reads) reads"); replaced += 1 }
+            if finished { break }
+        }
+        XCTAssertGreaterThan(kept, 10); XCTAssertGreaterThan(replaced, 1)
+    }
+
+    func testCancelledSendLeavesNothing() async throws {
+        let u = local.appendingPathComponent("big"); try Data(count: 80_000_000).write(to: u)
+        fake.piece = 1 << 20
+        let phone = phone!, id = id, started = expectation(description: "started"); started.assertForOverFulfill = false
+        let t = Task { try await phone.push(u, toDirectory: "/sdcard/Download", name: "big", replace: false, id: id) { _ in started.fulfill(); usleep(20_000) } }
+        await fulfillment(of: [started], timeout: 10)
+        t.cancel()
+        do { try await t.value; XCTFail("should have stopped") } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+        XCTAssertEqual(fake.tree, start); XCTAssertEqual(fake.opened, 1)
+    }
+
+    func testFoldersRenameAndDelete() async throws {
+        try await phone.makeDirectory(in: "/sdcard/Download", name: "New")
+        await fails("already exists") { try await phone.makeDirectory(in: "/sdcard/Download", name: "new") }
+        await fails("not a valid name") { try await phone.makeDirectory(in: "/sdcard/Download", name: "a/b") }
+        await fails("not a valid name") { try await phone.makeDirectory(in: "/sdcard/Download", name: String(repeating: "x", count: 255)) }
+        let files = try await phone.list("/sdcard/Download"), new = try XCTUnwrap(files.first { $0.name == "New" }), empty = try XCTUnwrap(files.first { $0.name == "empty.txt" })
+        await fails("already exists") { try await phone.rename(new, to: "Empty.txt") }
+        try await phone.rename(new, to: "NEW")
+        XCTAssertTrue(fake.tree.contains("Download/NEW/"))
+        // Another app gives the file on screen a new name, and its old name to something else.
+        fake.nodes[11]!.name = "precious.txt"
+        try await phone.delete([empty])
+        XCTAssertTrue(fake.tree.contains("Download/precious.txt=0"))
+        await fails("no longer on the phone") { try await phone.rename(empty, to: "b.txt") }
+        try await phone.delete([RemoteFile(path: "/sdcard/DCIM", isDirectory: true, size: 0, modified: .now)])
+        XCTAssertEqual(fake.tree, ["Download/", "Download/NEW/", "Download/genθ 窓.txt=5", "Download/precious.txt=0"])
+    }
+
+    func testNoSpaceSaysSoBeforeSending() async throws {
+        fake.free = 10
+        await fails("enough space") { try await self.send(self.file("n", 11), "n") }
+        XCTAssertEqual(fake.tree, start)
+    }
+
+    func testLinkBackToItselfIsRefused() async throws {
+        let dir = local.appendingPathComponent("loop")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("again"), withDestinationURL: dir)
+        await fails("link back to itself") { try await self.send(dir, "loop") }
+        XCTAssertEqual(fake.tree, start)
     }
 
     func testReaderNeverRunsPastTheEnd() {
@@ -172,7 +290,7 @@ final class MTPTests: XCTestCase {
     func testDates() throws {
         let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let plain = try XCTUnwrap(MTPDate.parse("20261228T131800", zone: utc))
-        XCTAssertEqual(MTPDate.parse("20261228T131800.0Z"), plain); XCTAssertEqual(MTPDate.parse("20261228T190300+0545"), plain)
+        XCTAssertEqual(MTPDate.text(plain, zone: utc), "20261228T131800"); XCTAssertEqual(MTPDate.parse("20261228T131800.0Z"), plain); XCTAssertEqual(MTPDate.parse("20261228T190300+0545"), plain)
         XCTAssertNil(MTPDate.parse("")); XCTAssertNil(MTPDate.parse("yesterday"))
     }
 }

@@ -13,8 +13,10 @@ enum MTPCode {
     static let deviceInfo: UInt16 = 0x1001, openSession: UInt16 = 0x1002, closeSession: UInt16 = 0x1003
     static let storageIDs: UInt16 = 0x1004, storageInfo: UInt16 = 0x1005, handles: UInt16 = 0x1007, objectInfo: UInt16 = 0x1008
     static let thumb: UInt16 = 0x100A, partial: UInt16 = 0x101B, partial64: UInt16 = 0x95C1, propList: UInt16 = 0x9805
-    static let ok: UInt16 = 0x2001, alreadyOpen: UInt16 = 0x201E, badHandle: UInt16 = 0x2009
-    static let folder: UInt16 = 0x3001
+    static let delete: UInt16 = 0x100B, newObject: UInt16 = 0x100C, contents: UInt16 = 0x100D, setProperty: UInt16 = 0x9804
+    static let writePartial: UInt16 = 0x95C2, beginEdit: UInt16 = 0x95C4, endEdit: UInt16 = 0x95C5
+    static let ok: UInt16 = 0x2001, alreadyOpen: UInt16 = 0x201E, badHandle: UInt16 = 0x2009, full: UInt16 = 0x200C
+    static let folder: UInt16 = 0x3001, file: UInt16 = 0x3000
     static let format: UInt16 = 0xDC02, size: UInt16 = 0xDC04, name: UInt16 = 0xDC07, modified: UInt16 = 0xDC09
 }
 
@@ -75,9 +77,21 @@ struct MTPReader {
 
 extension Data {
     mutating func add(_ v: some FixedWidthInteger) { Swift.withUnsafeBytes(of: v.littleEndian) { append(contentsOf: $0) } }
+    /// Names have to fit in 254 units, which is checked before anything is sent.
+    mutating func add(_ s: String) {
+        add(UInt8(s.isEmpty ? 0 : s.utf16.count + 1))
+        if !s.isEmpty { s.utf16.forEach { add($0) }; add(UInt16(0)) }
+    }
 }
 
 enum MTPDate {
+    static func text(_ d: Date, zone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: d)
+        return String(format: "%04d%02d%02dT%02d%02d%02d", c.year!, c.month!, c.day!, c.hour!, c.minute!, c.second!)
+    }
+
     /// Such as 20261228T131800, in the phone's own time unless a zone follows.
     static func parse(_ s: String, zone: TimeZone = .current) -> Date? {
         guard let m = s.wholeMatch(of: #/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(?:\.\d+)?(Z|[+-]\d{4})?/#) else { return nil }
