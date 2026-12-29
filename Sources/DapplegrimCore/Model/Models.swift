@@ -10,7 +10,7 @@ public enum ADBError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .adbNotFound: "adb was not found. Install Android platform-tools, or choose adb in Settings."
+        case .adbNotFound: "adb was not found. Choose File → Set Up USB Debugging to get it."
         case .timedOut: "The phone did not respond in time."
         case .locked: "Unlock the phone to see its files."
         case .alreadyExists(let n): "“\(n)” already exists."

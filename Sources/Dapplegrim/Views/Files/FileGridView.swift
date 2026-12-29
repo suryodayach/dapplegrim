@@ -29,9 +29,9 @@ struct FileGridView: NSViewRepresentable {
         v.backgroundColors = [Brand.paper]
         v.dataSource = c; v.delegate = c
         v.coordinator = c
-        v.registerForDraggedTypes([.fileURL])
+        v.registerForDraggedTypes([.fileURL, FilePromise.phoneFile])
         v.setDraggingSourceOperationMask(.copy, forLocal: false)
-        v.setDraggingSourceOperationMask([], forLocal: true)
+        v.setDraggingSourceOperationMask(.move, forLocal: true)
         v.setAccessibilityLabel("Phone files")
         let menu = NSMenu(); menu.delegate = c.actions; v.menu = menu
         c.grid = v
@@ -43,7 +43,7 @@ struct FileGridView: NSViewRepresentable {
 
     func updateNSView(_ v: NSScrollView, context: Context) { context.coordinator.update(sections, selection, isSpent, iconSize, refreshCount) }
 
-    final class Grid: NSCollectionView {
+    final class Grid: NSCollectionView, NSUserInterfaceValidations {
         weak var coordinator: Coordinator?
         private(set) var menuPath: IndexPath?
         private weak var dropTarget: GridItem?
@@ -51,6 +51,9 @@ struct FileGridView: NSViewRepresentable {
         private func indexPath(_ windowPoint: NSPoint) -> IndexPath? { indexPathForItem(at: convert(windowPoint, from: nil)) }
 
         override func keyDown(with e: NSEvent) { if coordinator?.actions.key(e) != true { super.keyDown(with: e) } }
+        @objc func copy(_ sender: Any?) { coordinator?.actions.copy() }
+        @objc func paste(_ sender: Any?) { coordinator?.actions.paste() }
+        func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool { coordinator?.actions.validate(item.action) ?? true }
         override func mouseDown(with e: NSEvent) {
             let p = indexPath(e.locationInWindow)
             if coordinator?.actions.clickedSelected(p.flatMap { coordinator?.file($0) }, e, in: self) == true { return }
@@ -61,20 +64,27 @@ struct FileGridView: NSViewRepresentable {
         override func menu(for e: NSEvent) -> NSMenu? { menuPath = indexPath(e.locationInWindow); return super.menu(for: e) }
 
         // Drops are handled here because the delegate is never asked when the grid is empty.
+        /// Files dragged from this very grid can only go into one of its folders.
+        private func isOwn(_ s: NSDraggingInfo) -> Bool { s.draggingSource as? NSCollectionView === self }
         private func target(_ s: NSDraggingInfo) {
             var item: GridItem?
-            if let p = indexPath(s.draggingLocation), coordinator?.file(p)?.isDirectory == true { item = self.item(at: p) as? GridItem }
+            if let p = indexPath(s.draggingLocation), let f = coordinator?.file(p), f.isDirectory, !isOwn(s) || coordinator?.actions.canMove(to: f) == true { item = self.item(at: p) as? GridItem }
             if item !== dropTarget { dropTarget?.isDropTarget = false; item?.isDropTarget = true; dropTarget = item }
             coordinator?.actions.hover(s, over: item?.item?.file)
         }
         override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { draggingUpdated(s) }
-        override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { target(s); return s.draggingPasteboard.fileURLs.isEmpty ? [] : .copy }
+        override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+            target(s)
+            if isOwn(s) { return dropTarget == nil ? [] : .move }
+            return s.draggingPasteboard.fileURLs.isEmpty ? [] : .copy
+        }
         override func draggingExited(_ s: NSDraggingInfo?) { dropTarget?.isDropTarget = false; dropTarget = nil; coordinator?.actions.hover(nil) }
         override func draggingEnded(_ s: NSDraggingInfo) { draggingExited(s) }
         override func prepareForDragOperation(_ s: NSDraggingInfo) -> Bool { true }
         override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
             let folder = dropTarget?.item?.file
             draggingExited(s)
+            if isOwn(s) { return coordinator?.actions.moveDragged(to: folder) ?? false }
             return coordinator?.actions.drop(s, on: folder) ?? false
         }
         override func concludeDragOperation(_ s: NSDraggingInfo?) {}
@@ -159,6 +169,7 @@ struct FileGridView: NSViewRepresentable {
 
         func collectionView(_ v: NSCollectionView, draggingSession s: NSDraggingSession, endedAt p: NSPoint, dragOperation op: NSDragOperation) { actions.dragEnded(op) }
         func collectionView(_ v: NSCollectionView, canDragItemsAt p: Set<IndexPath>, with e: NSEvent) -> Bool { true }
+        func collectionView(_ v: NSCollectionView, draggingSession s: NSDraggingSession, willBeginAt point: NSPoint, forItemsAt p: Set<IndexPath>) { actions.dragBegan(p.sorted().compactMap(file)) }
         func collectionView(_ v: NSCollectionView, pasteboardWriterForItemAt p: IndexPath) -> NSPasteboardWriting? { file(p).flatMap(actions.promise) }
     }
 }

@@ -40,7 +40,34 @@ final class FileActions: NSObject, NSMenuDelegate {
         if dragTrip == nil { dragTrip = Trip(); DispatchQueue.main.async { self.dragTrip = nil } }
         return FilePromise.make(item, model: model, trip: dragTrip!)
     }
-    func dragEnded(_ operation: NSDragOperation) { if !operation.isEmpty { model.spend(model.browser.selected) } }
+    func dragEnded(_ operation: NSDragOperation) { if !operation.isEmpty { model.spend(model.browser.selected) }; dragging = nil }
+
+    /// The files of a drag that started in this view, and the phone they are on. Dropped on one of the folders
+    /// beside them, they move there. Not if another phone has taken its place since: it may have files of the same name.
+    private(set) var dragging: (serial: String, files: [RemoteFile])?
+    func dragBegan(_ files: [RemoteFile]) { dragging = model.devices.connection.map { ($0.serial, files) } }
+    func canMove(to folder: RemoteFile?) -> Bool {
+        guard let folder, let dragging, folder.isDirectory, dragging.serial == model.devices.connection?.serial else { return false }
+        return model.canMove(dragging.files, to: folder.path)
+    }
+    func moveDragged(to folder: RemoteFile?) -> Bool {
+        guard let folder, let dragging, canMove(to: folder) else { return false }
+        DispatchQueue.main.async { self.model.move(dragging.files, to: folder.path, on: dragging.serial) }
+        return true
+    }
+
+    // MARK: Copy and paste
+
+    /// Whether Edit → Copy or Paste has something to do here. Nil for any other command.
+    func validate(_ action: Selector?) -> Bool? {
+        switch action {
+        case #selector(NSText.copy(_:)): !model.browser.selection.isEmpty && !model.browser.isSpent
+        case #selector(NSText.paste(_:)): model.canPaste
+        default: nil
+        }
+    }
+    func copy() { model.copyToClipboard(model.browser.selected) }
+    func paste() { model.paste() }
 
     /// A click on one of the faintly marked files picks the whole group again, and the next picks only that file.
     /// Returns false for any other click, and for drags.
@@ -78,6 +105,7 @@ final class FileActions: NSObject, NSMenuDelegate {
         }
         if files.isEmpty {
             add("New Folder…") { model.newFolder() }
+            if model.canPaste { add("Paste") { model.paste() } }
             add("Refresh") { model.refresh() }
             return
         }
@@ -85,8 +113,10 @@ final class FileActions: NSObject, NSMenuDelegate {
         if files.contains(where: { !$0.isDirectory }) { add("Quick Look") { model.togglePreview() } }
         add("Save to Mac Downloads") { model.saveToDownloads(files) }
         add("Save to…") { model.chooseAndSave(files) }
+        add("Copy") { model.copyToClipboard(files) }
         menu.addItem(.separator())
         if files.count == 1 { add("Rename…") { model.rename(files[0]) } }
+        add("Move…") { model.startMoving(files) }
         add("Copy Path") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(files.map(\.path).joined(separator: "\n"), forType: .string)

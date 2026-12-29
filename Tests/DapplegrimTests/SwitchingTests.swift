@@ -12,6 +12,7 @@ final class SwitchingTests: XCTestCase {
         func list(_ dir: String) async throws -> [RemoteFile] { [] }
         func makeDirectory(in dir: String, name: String) async throws {}
         func rename(_ file: RemoteFile, to name: String) async throws {}
+        func move(_ files: [RemoteFile], to dir: String) async throws {}
         func delete(_ files: [RemoteFile]) async throws {}
         func push(_ local: URL, toDirectory dir: String, name: String, replace: Bool, id: UUID, progress: @escaping @Sendable (Double) -> Void) async throws {}
         func pull(_ remote: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {}

@@ -48,6 +48,33 @@ final class SharingPhoneTests: XCTestCase {
         XCTAssertNotNil(store.connection); XCTAssertNil(store.connection?.tools); XCTAssertEqual(changes, before + 1)
     }
 
+    /// An adb that doesn't answer must not keep phones from showing up, or leave an unplugged one on screen.
+    func testBrokenADBDoesNotHidePhones() throws {
+        let listed = [Device(serial: "B", state: .ready, model: "edge")]
+        XCTAssertEqual(store.heard(listed), listed)
+        XCTAssertEqual(store.heard(nil), listed, "one missed answer is a blip"); XCTAssertFalse(store.adbIsDown)
+        XCTAssertEqual(store.heard(nil), []); XCTAssertTrue(store.adbIsDown)
+        XCTAssertEqual(store.heard(listed), listed); XCTAssertFalse(store.adbIsDown)
+
+        store.locateADB()
+        try XCTSkipIf(store.adb == nil, "needs adb")
+        // With debugging on, the phone normally waits for adb to list it. Not when adb is down.
+        store.apply(store.heard([]), [try phone(mtp, adb)]); XCTAssertNil(store.connection)
+        _ = store.heard(nil)
+        store.apply(store.heard(nil), [try phone(mtp, adb)])
+        XCTAssertNotNil(store.connection); XCTAssertNil(store.connection?.tools); XCTAssertNotNil(store.notice)
+        // adb answering again must not cut off a copy that is going on without it.
+        var copying = true
+        store.isBusy = { copying }
+        let ready = [Device(serial: "B", state: .ready, model: "edge")]
+        store.apply(store.heard(ready), [try phone(mtp, adb)]); XCTAssertNil(store.connection?.tools); XCTAssertNotNil(store.connection)
+        copying = false
+        store.apply(store.heard(ready), [try phone(mtp, adb)]); XCTAssertNotNil(store.connection?.tools); XCTAssertFalse(store.adbIsDown)
+        _ = store.heard(nil)
+        store.apply(store.heard(nil), [])
+        XCTAssertNil(store.connection, "unplugged")
+    }
+
     /// Choosing "Just move files" is enough, even with USB debugging left on and never allowed.
     func testJustMovingFilesDoesNotWaitForAllow() throws {
         store.locateADB()

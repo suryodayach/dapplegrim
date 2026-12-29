@@ -2,6 +2,8 @@ import Foundation
 
 /// Carries bytes to and from a phone. Tests use one that needs no cable.
 protocol MTPTransport: AnyObject {
+    /// How long to wait for the phone to say something, in seconds.
+    var patience: TimeInterval { get set }
     func write(_ data: Data) throws
     /// Marks the end of what was sent, for a message that fits its packets exactly.
     func endWrite(total: Int) throws
@@ -27,6 +29,12 @@ final class MTPSession {
     private static let block = 16384
     private var rest = Data()
     private var supported: Set<UInt16> = []
+    /// The time zone the phone tells its dates in. The Mac's, until `learnZone` finds otherwise.
+    private(set) var zone = TimeZone.current
+    /// Whether to find that out. Not while a test counts what is asked of the phone.
+    var learnsZone = false
+    private var knowsZone = false
+    static let clockEnding = ".clock"
 
     init(_ transport: MTPTransport) throws {
         self.transport = transport
@@ -142,7 +150,10 @@ final class MTPSession {
         }
     }
 
-    func object(_ handle: UInt32) throws -> Object {
+    func object(_ handle: UInt32) throws -> Object { try describe(handle).object }
+
+    /// With its date as the phone wrote it.
+    private func describe(_ handle: UInt32) throws -> (object: Object, date: String) {
         var r = MTPReader(try ask(MTPCode.objectInfo, [handle]))
         var o = Object(handle: handle)
         try r.skip(4)
@@ -152,12 +163,38 @@ final class MTPSession {
         o.size = UInt64(size)
         try r.skip(40)
         o.name = try r.string(); _ = try r.string()
-        o.modified = MTPDate.parse(try r.string()) ?? .distantPast
+        let date = try r.string()
+        o.modified = MTPDate.parse(date, zone: zone) ?? .distantPast
         // This number has no room for 4 GB or more.
         if size == .max {
             try property(MTPCode.size, of: handle, depth: 0) { h, value in if h == handle, case .number(let n) = value { o.size = n } }
         }
-        return o
+        return (o, date)
+    }
+
+    /// A phone gives dates as its own clock shows them, with nothing to say which time zone that is. Read in
+    /// the Mac's zone, they are wrong by the difference whenever the two are set apart, which near a border a
+    /// phone can do by itself. A folder made this instant carries the phone's idea of now, and that against the
+    /// Mac's gives the zone. The folder is removed at once.
+    func learnZone(in storage: UInt32, now: Date = .now) throws {
+        guard learnsZone, !knowsZone else { return }
+        do {
+            let handle = try create(ADB.tempPrefix + UUID().uuidString + Self.clockEnding, isFolder: true, in: nil, storage: storage)
+            defer { try? delete(handle) }
+            let text = try describe(handle).date
+            knowsZone = true
+            // A date that names its zone needs no help, and one that can't be read gives none.
+            guard text.wholeMatch(of: #/\d{8}T\d{6}(\.\d+)?/#) != nil, let shown = MTPDate.parse(text, zone: TimeZone(secondsFromGMT: 0)!) else { return }
+            // Zones are quarter hours apart, so clocks that disagree by a few minutes still give the right one.
+            let ahead = Int((shown.timeIntervalSince(now) / 900).rounded()) * 900
+            // The same as the Mac's: its zone is kept, because it also knows when the clocks change.
+            guard abs(ahead) <= 14 * 3600, ahead != zone.secondsFromGMT(for: now), let found = TimeZone(secondsFromGMT: ahead) else { return }
+            zone = found
+        } catch let error as MTPError {
+            if case .broken = error { throw error }
+            // A phone that won't have a folder made keeps the Mac's zone, as before.
+            knowsZone = true
+        }
     }
 
     /// One question per detail for the whole folder. Asking about each file takes ten times as long,
@@ -171,7 +208,7 @@ final class MTPSession {
                 case (MTPCode.format, .number(let n)): found[h]?.isFolder = n == MTPCode.folder
                 case (MTPCode.name, .text(let s)): found[h]?.name = s
                 case (MTPCode.size, .number(let n)): found[h]?.size = n
-                case (MTPCode.modified, .text(let s)): found[h]?.modified = MTPDate.parse(s) ?? .distantPast
+                case (MTPCode.modified, .text(let s)): found[h]?.modified = MTPDate.parse(s, zone: zone) ?? .distantPast
                 default: break
                 }
             }
@@ -205,7 +242,7 @@ final class MTPSession {
         info.add(storage); info.add(isFolder ? MTPCode.folder : MTPCode.file); info.add(UInt16(0)); info.add(UInt32(size))
         info += Data(count: 26)
         info.add(parent ?? 0); info.add(UInt16(isFolder ? 1 : 0)); info += Data(count: 8)
-        info.add(name); info.add(""); info.add(modified.map { MTPDate.text($0) } ?? ""); info.add("")
+        info.add(name); info.add(""); info.add(modified.map { MTPDate.text($0, zone: zone) } ?? ""); info.add("")
         let made = try request(MTPCode.newObject, [storage, parent ?? 0xFFFF_FFFF], length: info.count) { info }.values
         guard made.count >= 3 else { throw MTPError.broken("no handle for the new file") }
         return made[2]
@@ -228,6 +265,17 @@ final class MTPSession {
         _ = try request(MTPCode.setProperty, [handle, UInt32(MTPCode.name)], length: text.count) { text }
     }
 
+    var canMove: Bool { supported.contains(MTPCode.move) }
+    /// A folder goes with everything in it. To another storage the phone copies it all before it answers.
+    func move(_ handle: UInt32, to parent: UInt32?, storage: UInt32, isFar: Bool) throws {
+        let usual = transport.patience
+        // To another storage the phone copies everything before it answers, which can take an hour for a big camera folder.
+        if isFar { transport.patience = 7200 }
+        defer { transport.patience = usual }
+        // Unlike elsewhere, the top of a storage is 0 here.
+        _ = try ask(MTPCode.move, [handle, storage, parent ?? 0])
+    }
+
     /// A folder goes with everything in it.
     func delete(_ handle: UInt32) throws { _ = try ask(MTPCode.delete, [handle, 0]) }
 }
@@ -238,8 +286,9 @@ final class MTPLink: @unchecked Sendable {
     private let connect: () throws -> MTPTransport
     private var session: MTPSession?
     private var isClosed = false
+    private let learnsZone: Bool
 
-    init(_ connect: @escaping () throws -> MTPTransport) { self.connect = connect }
+    init(learnsZone: Bool = false, _ connect: @escaping () throws -> MTPTransport) { self.connect = connect; self.learnsZone = learnsZone }
 
     /// `id` is for work that goes on from an earlier request, whose handles only that session knows.
     func run<T: Sendable>(in id: UUID? = nil, _ work: @escaping @Sendable (MTPSession) throws -> T) async throws -> T {
@@ -253,6 +302,7 @@ final class MTPLink: @unchecked Sendable {
         guard !isClosed, id == nil || session?.id == id else { throw MTPError.broken("disconnected") }
         let isNew = session == nil
         let s = try session ?? MTPSession(connect())
+        if isNew { s.learnsZone = learnsZone }
         session = s
         do { return try work(s) } catch let error as MTPError {
             guard case .broken = error else { throw error }

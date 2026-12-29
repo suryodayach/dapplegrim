@@ -264,6 +264,102 @@ final class MTPTests: XCTestCase {
         XCTAssertEqual(fake.tree, ["Download/", "Download/NEW/", "Download/genθ 窓.txt=5", "Download/precious.txt=0"])
     }
 
+    private func item(_ path: String, isFolder: Bool = false) -> RemoteFile { RemoteFile(path: path, isDirectory: isFolder, size: 0, modified: .now) }
+
+    func testMoveFilesAndFolders() async throws {
+        _ = try await phone.list("/sdcard/DCIM/Camera")
+        try await phone.move([item("/sdcard/Download/empty.txt")], to: "/sdcard/DCIM/Camera")
+        try await phone.move([item("/sdcard/DCIM/Camera", isFolder: true)], to: "/sdcard/Download")
+        XCTAssertEqual(fake.tree, ["DCIM/", "Download/", "Download/Camera/", "Download/Camera/empty.txt=0", "Download/genθ 窓.txt=5"])
+        // Nothing found before the move may be used after it.
+        let moved = try await phone.list("/sdcard/Download/Camera").map(\.path); XCTAssertEqual(moved, ["/sdcard/Download/Camera/empty.txt"])
+        await fails("no longer on the phone") { _ = try await phone.list("/sdcard/DCIM/Camera") }
+        // From two folders at once, to the top of the storage.
+        try await phone.move([item("/sdcard/Download/Camera/empty.txt"), item("/sdcard/Download/genθ 窓.txt")], to: "/sdcard")
+        XCTAssertEqual(fake.tree, ["DCIM/", "Download/", "Download/Camera/", "empty.txt=0", "genθ 窓.txt=5"])
+        await fails("no longer on the phone") { try await phone.move([item("/sdcard/Download/gone")], to: "/sdcard") }
+    }
+
+    func testMoveNeverReplaces() async throws {
+        fake.add(20, "EMPTY.txt", in: 3, Data("keep".utf8)); fake.add(21, "a", in: 1, Data()); fake.add(22, "A", in: 2, Data())
+        let before = fake.tree
+        await fails("already exists") { try await phone.move([item("/sdcard/Download/empty.txt")], to: "/sdcard/DCIM/Camera") }
+        XCTAssertEqual(fake.tree, before); XCTAssertFalse(fake.log.contains(0x1019))
+        // Two with the same name, from different folders: only one can go.
+        await fails("already exists") { try await phone.move([item("/sdcard/Download/a"), item("/sdcard/DCIM/A")], to: "/sdcard/DCIM/Camera") }
+        XCTAssertEqual(fake.nodes.count, 8); XCTAssertEqual(fake.log.filter { $0 == 0x1019 }.count, 1)
+    }
+
+    func testMoveIntoItselfOrNowhere() async throws {
+        let dcim = item("/sdcard/DCIM", isFolder: true), file = item("/sdcard/Download/empty.txt")
+        for dir in ["/sdcard/DCIM", "/sdcard/DCIM/", "/sdcard/dcim/Camera"] { await fails("into itself") { try await phone.move([file, dcim], to: dir) } }
+        try await phone.move([file], to: "/sdcard/Download/"); try await phone.move([dcim], to: "/sdcard")
+        XCTAssertEqual(fake.tree, start); XCTAssertFalse(fake.log.contains(0x1019))
+        // A name that only begins the same is another folder.
+        fake.add(20, "DCIM 2"); try await phone.move([dcim], to: "/sdcard/DCIM 2")
+        XCTAssertTrue(fake.tree.contains("DCIM 2/DCIM/Camera/"), "\(fake.tree)")
+    }
+
+    func testMoveOnAPhoneThatCannot() async throws {
+        fake.operations.remove(0x1019)
+        await fails("Turn on USB debugging") { try await phone.move([item("/sdcard/Download/empty.txt")], to: "/sdcard/DCIM") }
+        XCTAssertEqual(fake.tree, start); XCTAssertFalse(fake.log.contains(0x1019))
+    }
+
+    /// The phone copies everything before it answers, which takes far longer than a rename.
+    /// A phone tells its dates as its own clock shows them. Set to another time zone than the Mac, as a phone
+    /// near a border sets itself, they are only right if the app finds that zone out.
+    func testDatesAreReadInThePhonesTimeZone() async throws {
+        let here = TimeZone.current.secondsFromGMT(), away = try XCTUnwrap(TimeZone(secondsFromGMT: here == -12600 ? 3600 : -12600))
+        let shown = try XCTUnwrap(MTPDate.parse("20261225T101112", zone: away))
+        func phone(_ f: FakeMTP) -> MTPPhone { MTPPhone(MTPLink(learnsZone: true) { f.connect() }) }
+        func another() -> FakeMTP { let f = FakeMTP(); f.add(1, "Download"); f.add(10, "a.txt", in: 1, Data("hello".utf8)); return f }
+
+        fake.zone = away
+        var p = phone(fake)
+        let listed = try await p.list("/sdcard/Download")
+        XCTAssertFalse(listed.isEmpty); XCTAssertTrue(listed.allSatisfy { $0.modified == shown }, "\(listed.map(\.modified))")
+        XCTAssertNotEqual(shown, MTPDate.parse("20261225T101112"), "read in the Mac's zone it would be another moment")
+        // The folder that gave the zone away was made once and is gone again.
+        XCTAssertEqual(fake.everMade.count, 1); XCTAssertTrue(fake.everMade[0].hasPrefix(".dapplegrim-") && fake.everMade[0].hasSuffix(".clock"))
+        XCTAssertFalse(fake.nodes.values.contains { $0.name.hasSuffix(".clock") })
+        _ = try await p.list("/sdcard"); XCTAssertEqual(fake.everMade.count, 1, "asked once for each time the phone is connected")
+
+        // What is sent gets its date written the way the phone will read it.
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent("dapplegrim-zone-" + UUID().uuidString)
+        try Data("x".utf8).write(to: local); defer { try? FileManager.default.removeItem(at: local) }
+        try FileManager.default.setAttributes([.modificationDate: shown], ofItemAtPath: local.path)
+        try await p.push(local, toDirectory: "/sdcard/Download", name: "sent.txt", replace: false, id: UUID()) { _ in }
+        XCTAssertEqual(fake.nodes.values.first { $0.name == "sent.txt" }?.dated, "20261225T101112")
+
+        // In the Mac's own zone nothing changes, and that zone still knows when the clocks go forward and back.
+        var other = another(); other.zone = .current
+        p = phone(other)
+        var dates = try await p.list("/sdcard/Download").map(\.modified)
+        XCTAssertEqual(Set(dates), [try XCTUnwrap(MTPDate.parse("20261225T101112"))])
+        // A phone that names the zone in each date is believed, and one that won't have a folder made is read as before.
+        other = another(); other.zone = away; other.dateEnding = "+0100"
+        dates = try await phone(other).list("/sdcard/Download").map(\.modified)
+        XCTAssertEqual(Set(dates), [try XCTUnwrap(MTPDate.parse("20261225T101112+0100"))])
+        other = another(); other.zone = away; other.refuses = [0x100C]
+        dates = try await phone(other).list("/sdcard/Download").map(\.modified)
+        XCTAssertEqual(Set(dates), [try XCTUnwrap(MTPDate.parse("20261225T101112"))]); XCTAssertTrue(other.everMade.isEmpty)
+
+        // One left behind when the cable came out at that very moment is cleared away, and never shown.
+        other = another()
+        other.nodes[900] = .init(name: ".dapplegrim-0-0.clock", parent: 0, data: nil)
+        let top = try await MTPPhone(MTPLink { other.connect() }).list("/sdcard").map(\.name)
+        XCTAssertFalse(top.contains { $0.hasSuffix(".clock") }); XCTAssertNil(other.nodes[900])
+    }
+
+    func testMoveToAMemoryCardWaitsLonger() async throws {
+        fake.storages.append((0x0002_0001, "Card"))
+        try await phone.move([item("/sdcard/DCIM", isFolder: true)], to: "/storage/Card")
+        try await phone.move([item("/sdcard/Download/empty.txt")], to: "/sdcard")
+        let card = try await phone.list("/storage/Card/DCIM").map(\.name); XCTAssertEqual(card, ["Camera"])
+        XCTAssertEqual(fake.waits, [7200, 30]); XCTAssertEqual(fake.patience, 30)
+    }
+
     func testNoSpaceSaysSoBeforeSending() async throws {
         fake.free = 10
         await fails("enough space") { try await self.send(self.file("n", 11), "n") }

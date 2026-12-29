@@ -3,10 +3,19 @@ import Foundation
 
 /// A phone in memory that speaks MTP. Its answers arrive in odd-sized pieces, as they do over USB.
 final class FakeMTP: MTPTransport, @unchecked Sendable {
-    struct Node { var name: String, parent: UInt32, storage: UInt32 = 0x0001_0001, data: Data?, claimed: UInt64? = nil, thumb: Data? = nil }
+    struct Node { var name: String, parent: UInt32, storage: UInt32 = 0x0001_0001, data: Data?, claimed: UInt64? = nil, thumb: Data? = nil, made: Date? = nil, dated: String? = nil }
+    /// The zone this phone's clock is set to. What is made on it then carries the time it was made, as that clock shows it.
+    var zone: TimeZone?
+    /// Added to every date, for a phone that names the zone itself.
+    var dateEnding = ""
+    /// Every name that was ever made, also those removed again.
+    private(set) var everMade: [String] = []
     var nodes: [UInt32: Node] = [:]
     var storages: [(UInt32, String)] = [(0x0001_0001, "Internal shared storage")]
-    var operations: Set<UInt16> = [0x95C1, 0x9805, 0x101B, 0x9804, 0x95C2, 0x95C4, 0x95C5]
+    var operations: Set<UInt16> = [0x95C1, 0x9805, 0x101B, 0x9804, 0x95C2, 0x95C4, 0x95C5, 0x1019]
+    var patience: TimeInterval = 30
+    /// How long the app was ready to wait for each move.
+    private(set) var waits: [TimeInterval] = []
     var free: UInt64 = 1 << 40
     /// Renaming to these is refused.
     var refusedNames: Set<String> = []
@@ -86,7 +95,8 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
             guard let n = nodes[p[0]] else { return bad }
             let size = n.claimed ?? UInt64(n.data?.count ?? 0)
             var d = Data(); d.add(n.storage); d.add(UInt16(n.data == nil ? 0x3001 : 0x3000)); d.add(UInt16(0)); d.add(UInt32(clamping: size)); d += Data(count: 40)
-            return (0x2001, d + Self.text(n.name) + Self.text("") + Self.text("20261225T101112") + Self.text(""))
+            let date = zone.flatMap { z in n.made.map { MTPDate.text($0, zone: z) } } ?? "20261225T101112"
+            return (0x2001, d + Self.text(n.name) + Self.text("") + Self.text(date + dateEnding) + Self.text(""))
         case 0x9805:
             guard nodes[p[0]] != nil else { return bad }
             // Like the phones that refuse to give every detail at once.
@@ -99,7 +109,7 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
                 case 0xDC02: d.add(UInt16(4)); d.add(UInt16(n.data == nil ? 0x3001 : 0x3000))
                 case 0xDC04: d.add(UInt16(8)); d.add(n.claimed ?? UInt64(n.data?.count ?? 0))
                 case 0xDC07: d.add(UInt16(0xFFFF)); d += Self.text(n.name)
-                default: d.add(UInt16(0xFFFF)); d += Self.text("20261225T101112")
+                default: d.add(UInt16(0xFFFF)); d += Self.text("20261225T101112" + dateEnding)
                 }
             }
             return (0x2001, d)
@@ -113,11 +123,17 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
         case 0x100B:
             guard nodes[p[0]] != nil else { return bad }
             remove(p[0]); return (0x2001, nil)
+        case 0x1019:
+            waits.append(patience)
+            guard let n = nodes[p[0]], p[2] == 0 || (nodes[p[2]] != nil && nodes[p[2]]!.data == nil) else { return bad }
+            guard !children(p[2], p[1]).contains(where: { nodes[$0]!.name == n.name }) else { return (0x2002, nil) }
+            nodes[p[0]]!.parent = p[2]; restore(p[0], to: p[1]); return (0x2001, nil)
         case 0x95C4: editing.insert(p[0]); return (nodes[p[0]] == nil ? 0x2009 : 0x2001, nil)
         case 0x95C5: return (editing.remove(p[0]) == nil ? 0x2002 : 0x2001, nil)
         default: return (0x2005, nil)
         }
     }
+    private func restore(_ h: UInt32, to storage: UInt32) { nodes[h]!.storage = storage; children(h, nil).forEach { restore($0, to: storage) } }
     private func remove(_ h: UInt32) { children(h, nil).forEach(remove); nodes[h] = nil }
 
     private func receive(_ code: UInt16, _ p: [UInt32], _ data: Data) -> (UInt16, [UInt32]) {
@@ -129,7 +145,9 @@ final class FakeMTP: MTPTransport, @unchecked Sendable {
             // Android refuses a name that is taken.
             guard !children(parent, p[0]).contains(where: { nodes[$0]!.name == name }) else { return (0x2002, []) }
             created = nextHandle; nextHandle += 1
-            nodes[created] = Node(name: name, parent: parent, storage: p[0], data: format == 0x3001 ? nil : Data())
+            _ = try? r.string()
+            nodes[created] = Node(name: name, parent: parent, storage: p[0], data: format == 0x3001 ? nil : Data(), made: .now, dated: try? r.string())
+            everMade.append(name)
             return (0x2001, [p[0], parent, created])
         case 0x100D: nodes[created]?.data = data; return (0x2001, [])
         case 0x95C2:

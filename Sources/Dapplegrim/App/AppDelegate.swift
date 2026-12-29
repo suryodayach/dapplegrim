@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var window: NSWindow?
+    private var mirror: MirrorWindowController!
     private var clickMonitor: Any?
     /// The dialog for closing the window has already asked.
     private var quitConfirmed = false
@@ -32,10 +33,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         popover.contentViewController = NSHostingController(rootView: MenuPanel(
             model: model, openBrowser: { [weak self] in self?.closePopover(); self?.showBrowser() },
             openGuide: { [weak self] in self?.closePopover(); self?.showBrowser(); self?.model.showGuide = true }))
+        model.preview.onKey = { [weak self] in self?.moveSelection($0) ?? false }
+        mirror = MirrorWindowController(model)
+        model.openMirror = { [weak self] in self?.mirror.show() }
         model.start()
         showBrowser()
         if let early = openedEarly, !early.isEmpty { model.quickSend(early) }
         openedEarly = nil
+    }
+
+    /// An arrow key pressed in Quick Look goes to the files behind it, and the panel follows the selection.
+    /// A list only goes up and down, so there left and right mean the same.
+    private func moveSelection(_ e: NSEvent) -> Bool {
+        guard (123...126).contains(Int(e.keyCode)), let window, let files = window.firstResponder as? NSView else { return false }
+        if files is NSCollectionView { files.keyDown(with: e); return true }
+        guard files is NSTableView else { return false }
+        let up = e.keyCode == 123 || e.keyCode == 126, key = String(UnicodeScalar(up ? NSUpArrowFunctionKey : NSDownArrowFunctionKey)!)
+        guard let arrow = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: e.modifierFlags.intersection([.shift, .numericPad, .function]), timestamp: e.timestamp, windowNumber: window.windowNumber,
+                                           context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: e.isARepeat, keyCode: up ? 126 : 125) else { return false }
+        files.keyDown(with: arrow)
+        return true
     }
 
     @objc private func togglePopover() { popover.isShown ? closePopover() : showPopover() }
@@ -101,13 +118,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if window?.isVisible != true { showPopover() }
     }
 
+    func applicationDidBecomeActive(_ n: Notification) { model.lookAgain() }
+
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { showBrowser(); return true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if !quitConfirmed, let detail = QuitPrompt.detail(transfers: model.transfers.activeCount, sawDebugging: model.devices.sawDebugging, closingWindow: false) {
             guard Prompt.confirm(QuitPrompt.title, detail: detail, button: "Quit") else { return .terminateCancel }
         }
-        Task { await model.shutDown(); sender.reply(toApplicationShouldTerminate: true) }
+        Task { await model.shutDown(within: .seconds(10)); sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
 }

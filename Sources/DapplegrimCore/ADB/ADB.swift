@@ -45,7 +45,7 @@ public struct ADB: Sendable {
         let text = (r.stderr.isEmpty ? r.stdout : r.stderr)
             .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .last { !$0.isEmpty && Parse.progress($0) == nil }
-        return .failed(text ?? "adb failed with code \(r.status)")
+        return .failed(text.map(Parse.plain) ?? "adb failed with code \(r.status)")
     }
 
     /// Runs a script as the shell user, or as the app that owns the files.
@@ -62,8 +62,8 @@ public struct ADB: Sendable {
         }
     }
 
-    func commit(_ serial: String, _ scope: Scope, _ script: String, name: String) async throws {
-        let r = try await shell(serial, scope, script, timeout: 600)
+    func commit(_ serial: String, _ scope: Scope, _ script: String, name: String, timeout: TimeInterval = 600) async throws {
+        let r = try await shell(serial, scope, script, timeout: timeout)
         if r.status == 17 { throw ADBError.alreadyExists(name) }
         guard r.status == 0 else { throw Self.error(r) }
     }

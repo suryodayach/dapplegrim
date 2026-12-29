@@ -29,7 +29,7 @@ struct MenuPanel: View {
             TransferStrip(model: model)
             HStack(spacing: 8) {
                 Button(action: openBrowser) { Text(model.devices.connection == nil ? "Connect a phone" : "Open Dapplegrim").frame(maxWidth: .infinity) }.buttonStyle(BrandButton(isLarge: true))
-                if model.devices.connection?.tools != nil { Button("Screenshot") { model.takeScreenshot() }.buttonStyle(BrandButton(role: .quiet, isLarge: true)) }
+                if model.devices.connection?.tools != nil { Button("Screenshot") { model.takeScreenshot() }.buttonStyle(BrandButton(role: .quiet, isLarge: true)).help("Copy a screenshot of the phone to the clipboard") }
                 Menu("More", systemImage: "ellipsis.circle") {
                     if model.devices.connection != nil, model.devices.connection?.tools == nil {
                         Button("Set Up USB Debugging…") { openBrowser(); model.devices.setUpDebugging() }

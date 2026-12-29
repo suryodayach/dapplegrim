@@ -13,7 +13,7 @@ enum MTPCode {
     static let deviceInfo: UInt16 = 0x1001, openSession: UInt16 = 0x1002, closeSession: UInt16 = 0x1003
     static let storageIDs: UInt16 = 0x1004, storageInfo: UInt16 = 0x1005, handles: UInt16 = 0x1007, objectInfo: UInt16 = 0x1008
     static let thumb: UInt16 = 0x100A, partial: UInt16 = 0x101B, partial64: UInt16 = 0x95C1, propList: UInt16 = 0x9805
-    static let delete: UInt16 = 0x100B, newObject: UInt16 = 0x100C, contents: UInt16 = 0x100D, setProperty: UInt16 = 0x9804
+    static let delete: UInt16 = 0x100B, newObject: UInt16 = 0x100C, contents: UInt16 = 0x100D, move: UInt16 = 0x1019, setProperty: UInt16 = 0x9804
     static let writePartial: UInt16 = 0x95C2, beginEdit: UInt16 = 0x95C4, endEdit: UInt16 = 0x95C5
     static let ok: UInt16 = 0x2001, alreadyOpen: UInt16 = 0x201E, badHandle: UInt16 = 0x2009, full: UInt16 = 0x200C
     static let folder: UInt16 = 0x3001, file: UInt16 = 0x3000

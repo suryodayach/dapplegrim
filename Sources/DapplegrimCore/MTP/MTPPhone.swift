@@ -8,7 +8,7 @@ public final class MTPPhone: PhoneFiles {
     static let piece: UInt32 = 4 << 20
     private let link: MTPLink
 
-    public convenience init(serial: String) { self.init(MTPLink { try MTPUSB(serial: serial) }) }
+    public convenience init(serial: String) { self.init(MTPLink(learnsZone: true) { try MTPUSB(serial: serial) }) }
     init(_ link: MTPLink) { self.link = link }
 
     /// Lets go of the phone, so other apps can use it.
@@ -33,6 +33,8 @@ public final class MTPPhone: PhoneFiles {
         guard !all.isEmpty else { throw ADBError.locked }
         // Android always gives internal storage this number.
         let main = all.first { $0.id == 0x0001_0001 } ?? all[0]
+        // Before any date is read. The storages are only there once the phone is unlocked, so not sooner.
+        try s.learnZone(in: main.id)
         var roots = [(home, main.id)]
         for x in all where x.id != main.id {
             let name = x.name.isEmpty ? "SD card" : x.name.replacingOccurrences(of: "/", with: "-")
@@ -46,6 +48,8 @@ public final class MTPPhone: PhoneFiles {
         return try s.children(of: place.handle, storage: place.storage).compactMap { o in
             // A name from the phone must never lead outside its own folder.
             guard Parse.isValidName(o.name) else { return nil }
+            // What finding the phone's time zone left behind, when the cable came out at that very moment.
+            if o.isFolder, o.name.hasPrefix(ADB.tempPrefix), o.name.hasSuffix(MTPSession.clockEnding) { try? s.delete(o.handle); return nil }
             let path = Parse.join(dir, o.name)
             s.known[path] = (o.handle, place.storage)
             return (RemoteFile(path: path, isDirectory: o.isFolder, size: Int64(clamping: o.size), modified: o.modified), o.handle)
@@ -233,6 +237,22 @@ public final class MTPPhone: PhoneFiles {
             }
             guard all[name.lowercased()] == nil else { throw ADBError.alreadyExists(name) }
             try s.rename(mine.handle, to: name)
+        }
+    }
+
+    public func move(_ files: [RemoteFile], to dir: String) async throws {
+        let files = try files.filter { try $0.needsMove(to: dir) }
+        for (from, group) in Dictionary(grouping: files, by: { ($0.path as NSString).deletingLastPathComponent }) {
+            try await change { s in
+                guard s.canMove else { throw ADBError.failed("This phone can’t move files in File transfer mode. Turn on USB debugging to move them.") }
+                let all = try Self.names(s, in: from), source = try Self.locate(s, from).storage, place = try Self.locate(s, dir)
+                var taken = Set(try Self.names(s, in: dir).keys)
+                for f in group {
+                    guard let mine = all[f.name.lowercased()], mine.file.name == f.name else { throw MTPError.badHandle }
+                    guard taken.insert(f.name.lowercased()).inserted else { throw ADBError.alreadyExists(f.name) }
+                    try s.move(mine.handle, to: place.handle, storage: place.storage, isFar: place.storage != source)
+                }
+            }
         }
     }
 

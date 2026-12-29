@@ -11,14 +11,14 @@ bin=$(swift build --show-bin-path)
 logs=$(mktemp -d); trap 'rm -rf "$logs"' EXIT
 D=DapplegrimCoreTests.DeviceTests
 big=$D/testProgressAndCancelLeaveNothingBehind
-small=$D/testLineBreakInNameIsLeftOut,$D/testAwkwardNamesRoundTrip,$D/testFolderRoundTrip,$D/testReplaceAndConflict,$D/testRenameAndDelete,$D/testListingMissingFolderFails,$D/testScreenshot,$D/testEmptyFolderAndRecentFiles,$D/testPrivateStorage
+small=$D/testLineBreakInNameIsLeftOut,$D/testAwkwardNamesRoundTrip,$D/testFolderRoundTrip,$D/testReplaceAndConflict,$D/testRenameAndDelete,$D/testMoveBetweenFolders,$D/testMoveToAnotherStorage,$D/testListingMissingFolderFails,$D/testScreenshot,$D/testAppsAndTheirFiles,$D/testEmptyFolderAndRecentFiles,$D/testPrivateStorage
 thumbs=$D/testThumbnails
 pids=()
 mtp=${DAPPLEGRIM_TEST_MTP:-}; unset DAPPLEGRIM_TEST_MTP
 run() { DAPPLEGRIM_TEST_SERIAL=$2 xcrun xctest -XCTest "$3" "$bin/${3%%.*}.xctest" >"$logs/$1" 2>&1 & pids+=($!); }
-run unit "" DapplegrimCoreTests.ParseTests,DapplegrimCoreTests.ArrangementTests,DapplegrimCoreTests.PlatformToolsTests,DapplegrimCoreTests.USBPhoneTests,DapplegrimCoreTests.StorageSpaceTests,DapplegrimCoreTests.MTPTests
-run plan "" DapplegrimTests.UploadPlanTests,DapplegrimTests.UnlistedPhoneTests,DapplegrimTests.QuitPromptTests,DapplegrimTests.OldNameTests,DapplegrimTests.PhoneWithoutDebuggingTests,DapplegrimTests.SharingPhoneTests,DapplegrimTests.RunningHorseTests,DapplegrimTests.SwitchingTests,DapplegrimTests.PictureCacheTests,DapplegrimTests.TripTests,DapplegrimTests.UpdateCheckTests
-if [ $# -gt 0 ]; then run small "$1" "$small"; run big "${2:-$1}" "$big"; run thumbs "$1" "$thumbs"; A=DapplegrimTests.AppModelTests; run app "${2:-$1}" $A/testUploadBrowseDragOutAndShutDown; run views "$1" $A/testViewsSortGroupAndLoadThumbnails,$A/testRemovesPartialsLeftByAnUnpluggedPhone,$A/testRetryAfterFailure,$A/testScreenshotsGetTheirOwnNames; run large "$1" $A/testLargeFolder; fi
+run unit "" DapplegrimCoreTests.ParseTests,DapplegrimCoreTests.ArrangementTests,DapplegrimCoreTests.PlatformToolsTests,DapplegrimCoreTests.USBPhoneTests,DapplegrimCoreTests.StorageSpaceTests,DapplegrimCoreTests.MirrorTests,DapplegrimCoreTests.MTPTests
+run plan "" DapplegrimTests.UploadPlanTests,DapplegrimTests.UnlistedPhoneTests,DapplegrimTests.QuitPromptTests,DapplegrimTests.OldNameTests,DapplegrimTests.PhoneWithoutDebuggingTests,DapplegrimTests.SharingPhoneTests,DapplegrimTests.RunningHorseTests,DapplegrimTests.SwitchingTests,DapplegrimTests.PictureCacheTests,DapplegrimTests.TripTests,DapplegrimTests.UpdateCheckTests,DapplegrimTests.PhoneToolsTests
+if [ $# -gt 0 ]; then run small "$1" "$small"; run big "${2:-$1}" "$big"; run thumbs "$1" "$thumbs"; A=DapplegrimTests.AppModelTests; run app "${2:-$1}" $A/testUploadBrowseDragOutAndShutDown; run views "$1" $A/testViewsSortGroupAndLoadThumbnails,$A/testRemovesPartialsLeftByAnUnpluggedPhone,$A/testRetryAfterFailure,$A/testScreenshotIsCopiedAndCanBeSaved; run large "$1" $A/testLargeFolder; fi
 [ -z "$mtp" ] || DAPPLEGRIM_TEST_MTP=$mtp run mtp "" DapplegrimCoreTests.MTPDeviceTests,DapplegrimCoreTests.MTPWriteTests
 status=0; for p in "${pids[@]}"; do wait "$p" || status=1; done
 cat "$logs"/* | grep -E "error:|Test Case.*(passed|failed|skipped)|skipped:|LARGE FOLDER"

@@ -167,6 +167,36 @@ final class MTPWriteTests: XCTestCase {
         size = try await sh("ls -A"); XCTAssertEqual(size, "")
     }
 
+    /// Whether a real phone moves things when asked: into a folder, with what is inside, and to the top of its storage and back.
+    func testMoveBetweenFolders() async throws {
+        let a = try random("a", 70_000), tag = (remote as NSString).lastPathComponent + ".bin"
+        for dir in ["from", "to"] { try await phone.makeDirectory(in: remote, name: dir) }
+        try await phone.makeDirectory(in: remote + "/from", name: "album")
+        for (dir, name) in [("/from", "it's a.bin"), ("/from", "clash.bin"), ("/from", tag), ("/to", "CLASH.bin"), ("/from/album", "inside.bin")] {
+            try await phone.push(a, toDirectory: remote + dir, name: name, replace: false, id: UUID()) { _ in }
+        }
+        func pick(_ dir: String, _ names: String...) async throws -> [RemoteFile] { try await phone.list(remote + dir).filter { names.contains($0.name) } }
+        try await phone.move(try await pick("/from", "it's a.bin", "album"), to: remote + "/to")
+        var seen = try await sh("find . | sort")
+        XCTAssertEqual(seen, ".\n./from\n./from/clash.bin\n./from/\(tag)\n./to\n./to/CLASH.bin\n./to/album\n./to/album/inside.bin\n./to/it's a.bin\n")
+        let size = try await sh("stat -c %s to/album/inside.bin \"to/it's a.bin\""); XCTAssertEqual(size, "70000\n70000\n")
+        let listed = try await phone.list(remote + "/to").map(\.name).sorted(); XCTAssertEqual(listed, ["CLASH.bin", "album", "it's a.bin"])
+
+        // Nothing already there is replaced, and a folder can't go into itself.
+        do { try await phone.move(try await pick("/from", "clash.bin"), to: remote + "/to"); XCTFail("expected a conflict") } catch { XCTAssertEqual(error as? ADBError, .alreadyExists("clash.bin")) }
+        do { try await phone.move(try await pick("", "to"), to: remote + "/to/album"); XCTFail("moved into itself") } catch { XCTAssertEqual(error as? ADBError, .failed("“to” can’t be moved into itself.")) }
+
+        // The top of the storage is asked for in another way than any folder.
+        do {
+            try await phone.move(try await pick("/from", tag), to: "/sdcard")
+            var top = try await adb.check(serial, "stat -c %s /sdcard/\(tag)"); XCTAssertEqual(top, "70000\n")
+            try await phone.move(try await phone.list("/sdcard").filter { $0.name == tag }, to: remote + "/to/album")
+            top = try await adb.check(serial, "ls /sdcard/\(tag) 2>/dev/null; true"); XCTAssertEqual(top, "")
+        } catch { _ = try? await adb.shell(serial, "rm -f /sdcard/\(tag)"); throw error }
+        seen = try await sh("find . | sort")
+        XCTAssertEqual(seen, ".\n./from\n./from/clash.bin\n./to\n./to/CLASH.bin\n./to/album\n./to/album/\(tag)\n./to/album/inside.bin\n./to/it's a.bin\n")
+    }
+
     /// Where 32-bit sizes and positions run out. Slow, so it needs DAPPLEGRIM_TEST_BIG as well.
     func testOver4GBBothWays() async throws {
         guard ProcessInfo.processInfo.environment["DAPPLEGRIM_TEST_BIG"] != nil else { throw XCTSkip("DAPPLEGRIM_TEST_BIG is not set") }

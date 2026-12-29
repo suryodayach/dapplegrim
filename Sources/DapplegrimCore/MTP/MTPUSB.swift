@@ -7,7 +7,7 @@ final class MTPUSB: MTPTransport {
     private let interface: IOUSBHostInterface
     private let input: IOUSBHostPipe, output: IOUSBHostPipe, packet: Int
     /// A folder with thousands of files takes the phone a while to describe.
-    private static let patience: TimeInterval = 30
+    var patience: TimeInterval = 30
 
     init(serial: String) throws {
         guard let service = Self.find(serial) else { throw MTPError.broken("not in File transfer mode") }
@@ -73,7 +73,7 @@ final class MTPUSB: MTPTransport {
     func read() throws -> Data {
         let buffer = NSMutableData(length: 1 << 20)!
         var got = 0
-        do { try input.__sendIORequest(with: buffer, bytesTransferred: &got, completionTimeout: Self.patience) }
+        do { try input.__sendIORequest(with: buffer, bytesTransferred: &got, completionTimeout: patience) }
         catch { throw MTPError.broken("\(error)") }
         return Data(bytes: buffer.bytes, count: got)
     }

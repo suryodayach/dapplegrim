@@ -25,6 +25,14 @@ final class FilePromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
         return p
     }
 
+    /// Marks a drag as one of phone files. A promise alone has no type the list and the grid take drops of,
+    /// and they need to see it to let files be dropped on a folder beside them.
+    static let phoneFile = NSPasteboard.PasteboardType("org.dapplegrim.phone-file")
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] { super.writableTypes(for: pasteboard) + [Self.phoneFile] }
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        type == Self.phoneFile ? item.file.path : super.pasteboardPropertyList(forType: type)
+    }
+
     func filePromiseProvider(_ p: NSFilePromiseProvider, fileNameForType fileType: String) -> String { item.file.name }
     func operationQueue(for p: NSFilePromiseProvider) -> OperationQueue { Self.queue }
     func filePromiseProvider(_ p: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
