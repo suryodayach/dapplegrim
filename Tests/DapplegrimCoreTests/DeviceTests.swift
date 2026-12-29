@@ -125,6 +125,18 @@ final class DeviceTests: XCTestCase {
         XCTAssertGreaterThan(big.size, 3_000_000, "too small to test the media library route")
     }
 
+    /// Only looks. Nothing is opened, stopped, erased or uninstalled on the phone.
+    func testAppsAndTheirFiles() async throws {
+        let apps = try await adb.apps(serial)
+        XCTAssertEqual(apps.map(\.package), apps.map(\.package).sorted())
+        guard let app = apps.first(where: { $0.version != nil }) ?? apps.first else { throw XCTSkip("no app installed") }
+        XCTAssertNotNil(app.updated, app.package)
+        let files = try await adb.apkFiles(serial, package: app.package)
+        XCTAssertTrue(files.contains { $0.name == "base.apk" && $0.size > 0 }, "\(files.map(\.name))")
+        do { _ = try await adb.apkFiles(serial, package: "org.dapplegrim.not.installed"); XCTFail("found an app that isn't there") } catch {}
+        do { try await adb.uninstall(serial, package: "x; reboot"); XCTFail("took a name that isn't a package") } catch { XCTAssertEqual(error as? ADBError, .invalidName("x; reboot")) }
+    }
+
     func testScreenshot() async throws {
         let png = try await adb.screenshot(serial)
         let image = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
@@ -169,6 +181,55 @@ final class DeviceTests: XCTestCase {
         try await adb.delete(serial, f)
         f = try await adb.list(serial, remote)
         XCTAssertTrue(f.isEmpty)
+    }
+
+    func testMoveBetweenFolders() async throws {
+        for name in ["a", "it's b", "b2"] { try await adb.makeDirectory(serial, in: remote, name: name) }
+        let a = remote + "/a", b = remote + "/it's b"
+        for (dir, name) in [(a, "x $HOME.txt"), (a, "clash"), (b, "CLASH")] {
+            try await adb.push(serial, local: write("f", Data(dir.utf8)), toDirectory: dir, name: name, replace: false) { _ in }
+        }
+        func names(_ dir: String) async throws -> [String] { try await adb.list(serial, dir).map(\.name).sorted() }
+        func file(_ path: String) -> RemoteFile { RemoteFile(path: path, isDirectory: false, size: 0, modified: .now) }
+        try await adb.move(serial, [file(a + "/x $HOME.txt")], to: b)
+        var there = try await names(b); XCTAssertEqual(there, ["CLASH", "x $HOME.txt"])
+        // Shared storage ignores case, so this name is taken.
+        do { try await adb.move(serial, [file(a + "/clash")], to: b); XCTFail("expected a conflict") } catch { XCTAssertEqual(error as? ADBError, .alreadyExists("clash")) }
+        let text = try await adb.check(serial, "cat \(Parse.quote(b + "/CLASH"))"); XCTAssertEqual(text, b)
+        for dir in [a, remote + "/A/deeper"] {
+            do { try await adb.move(serial, [file(a)], to: dir); XCTFail("moved into itself") } catch { XCTAssertEqual(error as? ADBError, .failed("“a” can’t be moved into itself.")) }
+        }
+        try await adb.move(serial, [file(a + "/clash")], to: a + "/")
+        there = try await names(a); XCTAssertEqual(there, ["clash"])
+        // A folder goes with what is in it.
+        try await adb.move(serial, [file(a), file(b)], to: remote + "/b2")
+        there = try await names(remote); XCTAssertEqual(there, ["b2"])
+        there = try await names(remote + "/b2/it's b"); XCTAssertEqual(there, ["CLASH", "x $HOME.txt"])
+    }
+
+    /// What a move to or from an SD card does. Shared storage and the phone's temporary folder are separate file systems too.
+    func testMoveToAnotherStorage() async throws {
+        XCTAssertEqual(ADB.storage("/sdcard/DCIM"), ""); XCTAssertEqual(ADB.storage("/storage/emulated/0/DCIM"), ""); XCTAssertEqual(ADB.storage("/storage/1A2B-3C4D/DCIM/x"), "1A2B-3C4D")
+        let far = "/data/local/tmp/" + (remote as NSString).lastPathComponent
+        try await adb.check(serial, "mkdir \(far)")
+        do {
+            try await adb.makeDirectory(serial, in: remote, name: "album")
+            try await adb.push(serial, local: write("p", Data("photo".utf8)), toDirectory: remote + "/album", name: "it's 1.jpg", replace: false) { _ in }
+            try await adb.check(serial, "mkdir \(Parse.quote(remote + "/album/empty")) && touch -d '2020-01-02 03:04:05' \(Parse.quote(remote + "/album/it's 1.jpg")) && mkdir \(far)/.dapplegrim-00000000-0000-0000-0000-000000000000.moving")
+            let album = RemoteFile(path: remote + "/album", isDirectory: true, size: 0, modified: .now)
+            try await adb.moveFar(serial, album, to: far)
+            var out = try await adb.check(serial, "ls -A \(Parse.quote(remote)); echo -; cd \(far) && find . | sort; cat \(far)/album/*.jpg; stat -c ' %y' \(far)/album/*.jpg")
+            XCTAssertTrue(out.hasPrefix("-\n.\n./album\n./album/empty\n./album/it's 1.jpg\nphoto 2020-01-02 03:04:05"), out)
+            // Back again, and nothing already there is replaced.
+            try await adb.makeDirectory(serial, in: remote, name: "album")
+            let moved = RemoteFile(path: far + "/album", isDirectory: true, size: 0, modified: .now)
+            do { try await adb.moveFar(serial, moved, to: remote); XCTFail("expected a conflict") } catch { XCTAssertEqual(error as? ADBError, .alreadyExists("album")) }
+            try await adb.check(serial, "rmdir \(Parse.quote(remote + "/album"))")
+            try await adb.moveFar(serial, moved, to: remote)
+            out = try await adb.check(serial, "ls -A \(far); echo -; cd \(Parse.quote(remote)) && find . | sort; stat -c '%y' album/*.jpg")
+            XCTAssertTrue(out.hasPrefix("-\n.\n./album\n./album/empty\n./album/it's 1.jpg\n2020-01-02 03:04:05"), out)
+        } catch { _ = try? await adb.shell(serial, "rm -rf \(far)"); throw error }
+        try await adb.check(serial, "rm -rf \(far)")
     }
 
     final class Seen: @unchecked Sendable {

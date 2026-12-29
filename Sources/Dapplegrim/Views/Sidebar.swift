@@ -15,11 +15,15 @@ struct Sidebar: View {
                         row("All files", "iphone.gen3", BrowserModel.home)
                         ForEach(model.shortcuts, id: \.self) { p in row((p as NSString).lastPathComponent, icon(p), p) }
                         ForEach(model.volumes, id: \.self) { row("SD Card", "sdcard", $0) }
+                        if model.devices.connection?.tools != nil {
+                            Rectangle().fill(.white.opacity(0.12)).frame(height: 1).padding(.horizontal, 9).padding(.vertical, 8)
+                            row("Apps", "square.grid.2x2", isOpen: model.apps.isShowing) { model.apps.isShowing = true }
+                        }
                     }.padding(.horizontal, 12).padding(.vertical, 14)
                 }
                 if let v = model.updates.available { update(v).padding(.horizontal, 12).padding(.bottom, 12) }
                 // Only where there is room to spare below the folders.
-                if g.size.height > CGFloat(model.shortcuts.count + model.volumes.count + 1) * 32 + (model.updates.available == nil ? 230 : 330) {
+                if g.size.height > CGFloat(model.shortcuts.count + model.volumes.count + 1) * 32 + (model.updates.available == nil ? 230 : 330) + (model.devices.connection?.tools == nil ? 0 : 49) {
                     HorsePortrait().frame(width: 72).frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
@@ -69,8 +73,11 @@ struct Sidebar: View {
     }
 
     private func row(_ title: String, _ icon: String, _ path: String) -> some View {
-        let isOpen = model.browser.path == path
-        return Button { model.browser.go(path) } label: {
+        row(title, icon, isOpen: model.browser.path == path && !model.apps.isShowing) { model.show(path) }
+    }
+
+    private func row(_ title: String, _ icon: String, isOpen: Bool, go: @escaping () -> Void) -> some View {
+        Button(action: go) {
             HStack(spacing: 9) {
                 Image(systemName: icon).font(.system(size: 13, weight: .medium)).frame(width: 18)
                 Text(title).font(.system(size: 13, weight: isOpen ? .bold : .medium, design: .rounded)).lineLimit(1)

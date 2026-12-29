@@ -32,9 +32,9 @@ struct FileListView: NSViewRepresentable {
         t.style = .fullWidth
         t.dataSource = c; t.delegate = c
         t.target = c; t.doubleAction = #selector(Coordinator.openRow)
-        t.registerForDraggedTypes([.fileURL])
+        t.registerForDraggedTypes([.fileURL, FilePromise.phoneFile])
         t.setDraggingSourceOperationMask(.copy, forLocal: false)
-        t.setDraggingSourceOperationMask([], forLocal: true)
+        t.setDraggingSourceOperationMask(.move, forLocal: true)
         t.setAccessibilityLabel("Phone files")
         let menu = NSMenu(); menu.delegate = c.actions; t.menu = menu
         t.actions = c.actions
@@ -56,6 +56,9 @@ struct FileListView: NSViewRepresentable {
             if actions?.clickedSelected((delegate as? Coordinator)?.file(r), e, in: self) != true { super.mouseDown(with: e) }
         }
         override func keyDown(with e: NSEvent) { if actions?.key(e) != true { super.keyDown(with: e) } }
+        @objc func copy(_ sender: Any?) { actions?.copy() }
+        @objc func paste(_ sender: Any?) { actions?.paste() }
+        override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool { actions?.validate(item.action) ?? super.validateUserInterfaceItem(item) }
     }
 
     @MainActor
@@ -177,14 +180,31 @@ struct FileListView: NSViewRepresentable {
 
         func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? { file(row).flatMap(actions.promise) }
 
+        func tableView(_ t: NSTableView, draggingSession s: NSDraggingSession, willBeginAt p: NSPoint, forRowIndexes rows: IndexSet) { actions.dragBegan(rows.compactMap(file)) }
+
+        /// Files dragged from this very list can only go into one of its folders.
+        private func isOwn(_ info: NSDraggingInfo) -> Bool { info.draggingSource as? NSTableView === table }
+        /// The folder under the pointer. The table would rather offer the gap between two rows when the pointer is near an edge.
+        private func folder(under info: NSDraggingInfo, in t: NSTableView) -> (row: Int, file: RemoteFile)? {
+            let row = t.row(at: t.convert(info.draggingLocation, from: nil))
+            return file(row).flatMap { $0.isDirectory ? (row, $0) : nil }
+        }
+
         func tableView(_ t: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
+            if isOwn(info) {
+                guard let target = folder(under: info, in: t), actions.canMove(to: target.file) else { return [] }
+                t.setDropRow(target.row, dropOperation: .on)
+                return .move
+            }
+            guard !info.draggingPasteboard.fileURLs.isEmpty else { return [] }
             if !(op == .on && file(row)?.isDirectory == true) { t.setDropRow(-1, dropOperation: .on) }
             actions.hover(info, over: op == .on ? file(row).flatMap { $0.isDirectory ? $0 : nil } : nil)
             return .copy
         }
 
         func tableView(_ t: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation op: NSTableView.DropOperation) -> Bool {
-            actions.drop(info, on: file(row).flatMap { $0.isDirectory ? $0 : nil })
+            if isOwn(info) { return actions.moveDragged(to: folder(under: info, in: t)?.file) }
+            return actions.drop(info, on: file(row).flatMap { $0.isDirectory ? $0 : nil })
         }
     }
 }

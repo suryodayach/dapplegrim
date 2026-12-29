@@ -8,7 +8,7 @@ struct BrowserView: View {
         HStack(spacing: 0) {
             if model.devices.connection != nil { Sidebar(model: model).frame(width: 212) }
             VStack(spacing: 0) {
-                if model.devices.connection != nil { folder }
+                if model.devices.connection != nil { if model.apps.isShowing { AppsView(model: model, apps: model.apps) } else { folder } }
                 else if model.devices.isSwitching { SwitchingScene() }
                 else if !model.devices.hasLooked { OpeningScene() }
                 else { SetupGuide(model: model) }
@@ -41,7 +41,8 @@ struct BrowserView: View {
             ZStack(alignment: .bottom) {
                 files
                 overlay.allowsHitTesting(false)
-                if model.browser.selection.count > 1, !model.browser.isSpent, !model.isPreviewing, model.drop == nil { SelectionBar(model: model) }
+                if let moving = model.moving, model.drop == nil { MoveBar(model: model, moving: moving) }
+                else if model.browser.selection.count > 1, !model.browser.isSpent, !model.isPreviewing, model.drop == nil { SelectionBar(model: model) }
                 else if let f = model.unopened, model.browser.selection == [f.path], model.drop == nil { UnopenedNote(model: model, file: f).id(f.path) }
                 if let drop = model.drop { dropping(drop).allowsHitTesting(false) }
             }

@@ -9,6 +9,7 @@ public struct ADBPhone: PhoneFiles, PhoneTools {
     public func list(_ dir: String) async throws -> [RemoteFile] { try await adb.list(serial, dir) }
     public func makeDirectory(in dir: String, name: String) async throws { try await adb.makeDirectory(serial, in: dir, name: name) }
     public func rename(_ file: RemoteFile, to name: String) async throws { try await adb.rename(serial, file, to: name) }
+    public func move(_ files: [RemoteFile], to dir: String) async throws { try await adb.move(serial, files, to: dir) }
     public func delete(_ files: [RemoteFile]) async throws { try await adb.delete(serial, files) }
 
     public func push(_ local: URL, toDirectory dir: String, name: String, replace: Bool, id: UUID,
@@ -32,4 +33,12 @@ public struct ADBPhone: PhoneFiles, PhoneTools {
 
     public func screenshot() async throws -> Data { try await adb.screenshot(serial) }
     public func install(apk: URL) async throws { try await adb.install(serial, apk: apk) }
+
+    public func apps() async throws -> [PhoneApp] { try await adb.apps(serial) }
+    public func apkFiles(_ package: String) async throws -> [RemoteFile] { try await adb.apkFiles(serial, package: package) }
+    public func open(_ package: String) async throws { try await adb.open(serial, package: package) }
+    public func stop(_ package: String) async throws { try await adb.stop(serial, package: package) }
+    public func clearData(_ package: String) async throws { try await adb.clearData(serial, package: package) }
+    public func uninstall(_ package: String) async throws { try await adb.uninstall(serial, package: package) }
+    public func mirror(helper: URL) async throws -> MirrorLink { try await adb.mirror(serial, helper: helper) }
 }

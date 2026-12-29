@@ -32,6 +32,8 @@ final class DeviceStore {
     /// Set while the guide is open to turn on USB debugging for a phone that already shares its files.
     private var wayForNow: SetupWay?
     private var pluggedInBrand: String?
+    /// A phone that is plugged in has USB debugging on.
+    private var debuggingIsOn = false
     @ObservationIgnored private let defaults: UserDefaults
     var hiddenNotice: String?
     /// Nobody moves files to an emulator, and one that is open would hide the setup guide from a
@@ -104,6 +106,7 @@ final class DeviceStore {
     var notice: String? {
         if let unlisted, !unlisted.debuggingOn { return "\(unlisted.name) is plugged in, but isn’t sharing its files." }
         if awaitingApproval != nil { return "Your phone is waiting. Unlock it and tap Allow." }
+        if adbIsDown, debuggingIsOn { return "adb has stopped answering, so only moving files works for now. Quitting and opening Dapplegrim again may help." }
         return nil
     }
     var connection: Connection? {
@@ -152,8 +155,29 @@ final class DeviceStore {
         let attached = await Task.detached { USBPhone.attached() }.value
         guard !Task.isCancelled else { return }
         guard let adb else { return apply([], attached) }
-        guard let found = try? await adb.devices() else { return note(attached) }
-        apply(found, attached)
+        let found = try? await adb.devices()
+        guard !Task.isCancelled else { return }
+        apply(heard(found), attached)
+    }
+
+    /// What adb listed last, and how often in a row it has failed to answer since.
+    @ObservationIgnored private var lastListed: [Device] = []
+    @ObservationIgnored private var missedAnswers = 0
+    /// adb is there but doesn't answer, so phones are reached without it where they can be.
+    private(set) var adbIsDown = false
+    /// Whether something is being copied.
+    @ObservationIgnored var isBusy: () -> Bool = { false }
+
+    /// Takes adb's answer, or nil for none. One missed answer is a blip, and the phones it knew stay.
+    /// After that it counts as broken, which must not keep a phone in File transfer mode from showing up.
+    func heard(_ listed: [Device]?) -> [Device] {
+        // When adb answers again, a copy that is going on without it is left to finish first.
+        if listed != nil, adbIsDown, isBusy() { return lastListed }
+        if let listed { lastListed = listed; missedAnswers = 0 } else { missedAnswers += 1 }
+        let down = missedAnswers > 1
+        if down { lastListed = [] }
+        if down != adbIsDown { adbIsDown = down }
+        return lastListed
     }
 
     func apply(_ listed: [Device], _ attached: [USBPhone]) {
@@ -183,7 +207,7 @@ final class DeviceStore {
     private func updateSharing(_ attached: [USBPhone], _ listed: [Device]) -> [Device] {
         let usable = attached.filter { phone in
             guard phone.sharesFiles, phone.serial != nil else { return false }
-            guard let state = listed.first(where: { $0.serial == phone.serial })?.state else { return !phone.debuggingOn || adb == nil }
+            guard let state = listed.first(where: { $0.serial == phone.serial })?.state else { return !phone.debuggingOn || adb == nil || adbIsDown }
             return state != .ready && (wayForNow ?? chosenWay) == .files
         }
         let serials = Set(usable.compactMap(\.serial))
@@ -203,6 +227,8 @@ final class DeviceStore {
         if phone != unlisted { unlisted = phone }
         let maker = attached.lazy.compactMap(\.brand).first
         if maker != pluggedInBrand { pluggedInBrand = maker }
+        let debugging = attached.contains(where: \.debuggingOn)
+        if debugging != debuggingIsOn { debuggingIsOn = debugging }
         if !debuggingPhones.isEmpty || attached.contains(where: \.debuggingOn) { sawDebugging = true }
     }
 
@@ -216,10 +242,11 @@ final class DeviceStore {
         locateADB()
     }
 
-    func useADB(at url: URL) throws {
+    func useADB(at url: URL) async throws {
         guard url.lastPathComponent == "adb", FileManager.default.isExecutableFile(atPath: url.path) else {
             throw ADBError.failed("That file isn’t adb.")
         }
+        _ = try await ADB(executable: url).version()
         UserDefaults.standard.set(url.path, forKey: "adbPath")
         locateADB()
     }

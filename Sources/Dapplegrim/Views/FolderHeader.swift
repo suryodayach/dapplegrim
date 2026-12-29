@@ -33,7 +33,8 @@ struct FolderHeader: View {
                 HeaderButton(title: "Filter This Folder", icon: "magnifyingglass") { browser.isSearching = true }
             }
             HeaderButton(title: "New Folder", icon: "folder.badge.plus") { model.newFolder() }
-            HeaderButton(title: tools ? "Take Screenshot of Phone" : "Needs USB debugging. Choose File → Set Up USB Debugging.", icon: "camera.viewfinder") { model.takeScreenshot() }.disabled(!tools)
+            HeaderButton(title: tools ? "Copy Screenshot of Phone to the Clipboard" : "Needs USB debugging. Choose File → Set Up USB Debugging.", icon: "camera.viewfinder") { model.takeScreenshot() }.disabled(!tools)
+            HeaderButton(title: tools ? "Mirror Phone" : "Needs USB debugging. Choose File → Set Up USB Debugging.", icon: "rectangle.on.rectangle") { model.mirrorPhone() }.disabled(!tools)
             Button { model.pickAndUpload() } label: { Label("Send files", systemImage: "arrow.up") }.buttonStyle(BrandButton()).fixedSize().padding(.leading, 6)
         }
         .padding(.leading, 10).padding(.trailing, 14).frame(height: 52)
@@ -53,7 +54,7 @@ struct FolderHeader: View {
     private func close() { browser.filter = ""; browser.isSearching = false }
 }
 
-private struct HeaderButton: View {
+struct HeaderButton: View {
     let title: String, icon: String
     var isOn = false
     let action: () -> Void
@@ -93,10 +94,37 @@ struct SelectionBar: View {
                 .buttonStyle(BrandButton()).help("Save to Downloads. For another folder, choose File → Save to…")
             if files.contains(where: { !$0.isDirectory }) { Button("Quick Look") { model.togglePreview() } }
             if files.count == 1 { Button("Rename") { model.rename(files[0]) } }
+            Button("Move") { model.startMoving(files) }.help("Pick these, then open the folder they should go to")
             Button("Delete") { model.delete(files) }
         }
         .buttonStyle(BrandButton(role: .plain)).fixedSize().padding(8)
         .background(Color(nsColor: Brand.bar), in: RoundedRectangle(cornerRadius: 13))
         .shadow(color: .black.opacity(0.25), radius: 12, y: 5).padding(.bottom, 16)
+    }
+}
+
+/// Files picked to be moved. It stays while folders are opened, until the right one is on screen.
+struct MoveBar: View {
+    let model: AppModel
+    let moving: AppModel.Moving
+
+    var body: some View {
+        let what = moving.files.count == 1 ? "“\(moving.files[0].name)”" : "\(moving.files.count.formatted()) items"
+        HStack(spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Moving \(what)").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                Text(hint).font(.system(size: 11, design: .rounded)).foregroundStyle(Color(nsColor: Brand.mist))
+            }.frame(maxWidth: 300, alignment: .leading).padding(.leading, 8).padding(.trailing, 10)
+            Button { model.moveHere() } label: { Label("Move Here", systemImage: "arrow.turn.right.down") }.buttonStyle(BrandButton()).disabled(!model.canMoveHere)
+            Button("Cancel") { model.cancelMoving() }.buttonStyle(BrandButton(role: .plain)).keyboardShortcut(.cancelAction)
+        }
+        .fixedSize().padding(8)
+        .background(Color(nsColor: Brand.bar), in: RoundedRectangle(cornerRadius: 13))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 5).padding(.bottom, 16)
+    }
+
+    private var hint: String {
+        if model.canMoveHere { return "Into \(model.browser.title)" }
+        return model.browser.path == moving.from ? "Open the folder they should go to." : "A folder can’t go inside itself."
     }
 }

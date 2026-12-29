@@ -11,11 +11,15 @@ Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 - Browse the phone's storage and SD cards, with drag and drop both ways
 - See photos and videos as a grid of thumbnails, or everything as a list
 - Sort by name, date, size or kind, and group by kind, date or size
-- Press Space to preview a file without saving it
+- Press Space to preview a file without saving it, and use the arrow keys to go through the folder
+- Move files to another folder on the phone: drag them onto a folder, or choose Move… and open the folder they should go to
+- Copy files with ⌘C to paste them in Finder, and paste files or a picture from your Mac with ⌘V
 - Select several files to save, preview or delete them together
 - Stop a transfer partway, and keep or remove what was already copied
-- Take a screenshot of the phone's screen, saved to your Mac's Downloads (needs USB debugging)
+- Copy a screenshot of the phone's screen to the clipboard with ⇧⌘C, ready to paste (needs USB debugging)
 - Drop an APK on the Dock icon to install it (needs USB debugging)
+- Mirror the phone's screen in a window and work it with the mouse and keyboard, with its Back, Home and Recent Apps buttons and the screenshot beside it (needs USB debugging)
+- See the apps you installed on the phone: open, stop or uninstall one, erase its data, or save its APK to your Mac (needs USB debugging)
 
 Files are copied under a temporary name and renamed once complete, so a cancelled
 transfer does not leave a broken file behind.
@@ -56,8 +60,8 @@ and the app walks you through both:
 | | Just move files | Everything |
 |---|---|---|
 | **On the phone** | Choose **File transfer** when you plug it in | Turn on USB debugging once |
-| **Browse, send, save, rename, delete** | Yes | Yes |
-| **Screenshots and installing APKs** | No | Yes |
+| **Browse, send, save, rename, move, delete** | Yes | Yes |
+| **Screenshots, mirroring, installing APKs and the Apps page** | No | Yes |
 | **Previews of videos** | No | Yes |
 
 You can start with the first and add the second later, with **File → Set Up USB
@@ -65,13 +69,20 @@ Debugging**. When both are on, Dapplegrim uses USB debugging.
 
 Just moving files needs nothing else. It has only been tried on a Motorola so far, so
 please [open an issue](https://github.com/suryodayach/dapplegrim/issues) if your phone
-doesn't work. Files over 32 MB sent this way get the date they were sent.
+doesn't work. Files over 32 MB sent this way get the date they were sent. A phone that can't move
+files this way says so. To show the right dates when the phone and the Mac are set to different time
+zones, Dapplegrim makes an empty hidden folder on the phone for an instant as it connects, and removes it.
 
 For USB debugging, Dapplegrim uses the `adb` you already have, or downloads Google's
 official one after you agree. `adb` is not included in this repository or the app.
 A computer you approve for USB debugging can read files and install apps on the
 phone. Only approve your own, and turn USB debugging off when you are finished.
 Dapplegrim reminds you when you quit.
+
+Mirroring uses the server of [scrcpy](https://github.com/Genymobile/scrcpy), an open-source project
+under the Apache License 2.0. It is not included either: the first time you mirror, Dapplegrim asks,
+downloads version 5.2 from scrcpy's own release on GitHub, and keeps it only if it is exactly the file
+they published. adb runs it on the phone while the mirror window is open. Nothing is installed there.
 
 Closing the window asks whether to quit or keep Dapplegrim running. It stays in the Dock and the menu bar.
 

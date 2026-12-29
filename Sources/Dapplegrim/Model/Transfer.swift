@@ -7,12 +7,17 @@ final class Transfer: Identifiable {
     enum State: Equatable { case waiting, running, done, cancelled, failed(String) }
     enum Kind {
         case upload, download, install, open, screenshot
+        /// Fetched so it can go on the Mac's clipboard.
+        case copy
         /// Too short, or too tied to this moment, to wait behind a long copy.
         var skipsLine: Bool { self == .open || self == .screenshot }
+        /// Where it is headed, and what to call it once it is there.
+        var heading: String { switch self { case .upload, .install: "To phone"; case .download, .open: "To Mac"; case .screenshot, .copy: "To clipboard" } }
+        var outcome: String { switch self { case .upload: "Sent to phone"; case .install: "Installed"; case .download, .open: "Saved to Mac"; case .screenshot, .copy: "Copied. Paste it anywhere." } }
     }
     typealias Work = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
 
-    let id = UUID()
+    let id: UUID
     let name: String
     let kind: Kind
     let result: URL?
@@ -33,8 +38,8 @@ final class Transfer: Identifiable {
 
     var isActive: Bool { state == .waiting || state == .running }
 
-    init(name: String, kind: Kind, result: URL? = nil, size: Int64 = 0, destination: String? = nil, trip: Trip? = nil, copy: Copy? = nil, work: @escaping Work, completion: @escaping (Error?) -> Void = { _ in }) {
-        self.name = name; self.kind = kind; self.result = result; self.size = size; self.destination = destination; self.trip = trip ?? Trip(); self.copy = copy; self.work = work; self.completion = completion
+    init(id: UUID = UUID(), name: String, kind: Kind, result: URL? = nil, size: Int64 = 0, destination: String? = nil, trip: Trip? = nil, copy: Copy? = nil, work: @escaping Work, completion: @escaping (Error?) -> Void = { _ in }) {
+        self.id = id; self.name = name; self.kind = kind; self.result = result; self.size = size; self.destination = destination; self.trip = trip ?? Trip(); self.copy = copy; self.work = work; self.completion = completion
     }
 }
 

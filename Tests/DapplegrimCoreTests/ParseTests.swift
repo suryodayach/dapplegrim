@@ -60,6 +60,53 @@ final class ParseTests: XCTestCase {
         for bad in ["", "app", "com.a;rm", "com.a b", "com..a", "$(x).y"] { XCTAssertFalse(Parse.isPackageName(bad), bad) }
     }
 
+    func testApps() throws {
+        let out = """
+        package:com.example.notes
+        package:org.sample.game\r
+        package:bad name
+        END 0
+          Package [com.android.system] (697b14c):
+            versionName=15
+            lastUpdateTime=2026-07-19 00:39:17
+          Package [org.sample.game] (655709d):
+            versionName=0.1.0
+            flags=[ DEBUGGABLE HAS_CODE ]
+              firstInstallTime=2026-12-01 08:00:00
+            lastUpdateTime=2026-12-29 11:53:36
+          Package [com.example.notes] (1a2b3c4):
+            versionName=null
+        Hidden system packages:
+          Package [org.sample.game] (0000000):
+            versionName=0.0.1
+        """
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let apps = try XCTUnwrap(Parse.apps(out, timeZone: utc))
+        XCTAssertEqual(apps, [PhoneApp(package: "com.example.notes"),
+                              PhoneApp(package: "org.sample.game", version: "0.1.0", updated: Date(timeIntervalSince1970: 1_798_545_216))])
+        // The phone says which zone its clock is in, by name or failing that by how far it is ahead.
+        let india = PhoneApp(package: "org.sample.game", version: "0.1.0", updated: Date(timeIntervalSince1970: 1_798_545_216 - 19800))
+        XCTAssertEqual(Parse.apps("ZONE Asia/Kolkata +0530\n" + out, timeZone: utc)?.last, india)
+        XCTAssertEqual(Parse.apps("ZONE  +0530\n" + out, timeZone: utc)?.last, india)
+        XCTAssertEqual(Parse.apps("ZONE Not/AZone\n" + out, timeZone: utc)?.last?.updated, Date(timeIntervalSince1970: 1_798_545_216))
+        XCTAssertEqual(Parse.apps("END 0\n"), [])
+        XCTAssertNil(Parse.apps("package:com.example.notes\n"), "the phone went away part-way")
+    }
+
+    func testErrorsInPlainWords() {
+        XCTAssertEqual(Parse.plain("adb: error: failed to copy 'a' to '/sdcard/a': remote write failed: No space left on device"), "The phone is out of space.")
+        XCTAssertEqual(Parse.plain("adb: device 'ZY22' not found"), "The phone isn’t connected any more.")
+        XCTAssertEqual(Parse.plain("Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected]"), "A newer version of this app is already on the phone.")
+        XCTAssertEqual(Parse.plain("Failure [DELETE_FAILED_INTERNAL_ERROR]"), "The phone couldn’t uninstall this app. It may already be gone.")
+        XCTAssertEqual(Parse.plain("Failed"), "The phone refused.")
+        // What goes wrong on the Mac is not the phone's doing.
+        XCTAssertEqual(Parse.plain("adb: error: cannot write '/Users/me/Downloads/a.mp4': No space left on device"), "Your Mac is out of space.")
+        XCTAssertEqual(Parse.plain("adb: error: cannot stat '/Users/me/gone.txt': No such file or directory"), "The file isn’t on your Mac any more.")
+        XCTAssertEqual(Parse.plain("adb: error: failed to stat remote object '/sdcard/gone.txt': No such file or directory"), "It isn’t on the phone any more. Refresh to see what is.")
+        XCTAssertEqual(Parse.plain("something nobody has seen before"), "something nobody has seen before")
+        XCTAssertEqual(ADB.error(CommandResult(status: 1, output: Data(), stderr: "[ 10%] /sdcard/a\nmv: /sdcard/Android/x: Permission denied\n")), .failed("Android doesn’t let a computer do that here."))
+    }
+
     func testUniqueName() {
         let taken: Set = ["a.jpg", "a 2.jpg", "dir"]
         XCTAssertEqual(Parse.uniqueName("a.jpg", taken: taken.contains), "a 3.jpg")

@@ -101,11 +101,20 @@ final class AppModelTests: XCTestCase {
         await next.shutDown()
     }
 
-    /// Two taken within the same second must not land on one file.
-    func testScreenshotsGetTheirOwnNames() async throws {
-        model.takeScreenshot(in: local, reveal: false)
-        model.takeScreenshot(in: local, reveal: false)
-        try await wait("screenshots") { self.model.transfers.all.allSatisfy { $0.state == .done } }
+    /// A screenshot goes to the clipboard. Two saved within the same second must not land on one file.
+    func testScreenshotIsCopiedAndCanBeSaved() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        model.clipboard = board
+        for count in 1...2 {
+            model.takeScreenshot()
+            try await wait("screenshot \(count)") { self.model.transfers.all.count == count && self.model.transfers.all.allSatisfy { $0.state == .done } }
+            XCTAssertNotNil(board.data(forType: .png).flatMap(NSImage.init(data:)))
+            XCTAssertTrue(model.tookScreenshot(model.transfers.all[count - 1]))
+            model.saveScreenshot(in: local, reveal: false)
+            model.saveScreenshot(in: local, reveal: false)
+        }
+        XCTAssertFalse(model.tookScreenshot(model.transfers.all[0]), "only the newest can still be saved")
         let saved = try FileManager.default.contentsOfDirectory(at: local, includingPropertiesForKeys: nil)
         XCTAssertEqual(saved.count, 2)
         for url in saved {

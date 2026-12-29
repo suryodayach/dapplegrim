@@ -21,7 +21,8 @@ final class BrowserModel {
     private(set) var loadError: String?
     /// The visible files, sorted and grouped.
     private(set) var sections: [FileSection] = []
-    var selection: Set<String> = [] { didSet { if selection != oldValue { isSpent = false } } }
+    var selection: Set<String> = [] { didSet { if selection != oldValue { isSpent = false; onSelect() } } }
+    @ObservationIgnored var onSelect: () -> Void = {}
     /// Something has just been done with the selected files. They stay marked, but faintly, until clicked again.
     var isSpent = false
     /// Goes up when the user asks to refresh, so failed thumbnails are tried again.
@@ -37,6 +38,7 @@ final class BrowserModel {
 
     private var files: [RemoteFile] = []
     @ObservationIgnored private var loadToken = UUID()
+    @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private let devices: DeviceStore
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -111,10 +113,12 @@ final class BrowserModel {
         let token = UUID()
         loadToken = token
         loadError = nil
+        // The listing this one replaces would only hold up the cable.
+        loading?.cancel()
         guard let c = devices.connection else { isLoading = false; files = []; arrange(); return }
         isLoading = true
         let here = path
-        Task {
+        loading = Task {
             var found: [RemoteFile] = [], failure: String?
             do { found = try await c.files.list(here) } catch { failure = error.localizedDescription }
             guard loadToken == token else { return }

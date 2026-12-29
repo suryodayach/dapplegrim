@@ -49,11 +49,12 @@ struct TransferStrip: View {
 
     @ViewBuilder private func row(_ trip: Trip, _ s: TripStatus, _ parts: [Transfer]) -> some View {
         let upload = parts.contains { $0.kind == .upload }, install = parts.contains { $0.kind == .install }
-        let verb = install ? "installed" : upload ? "sent" : "saved"
+        let kind = install ? Transfer.Kind.install : upload ? .upload : parts.first?.kind ?? .download
+        let verb = install ? "installed" : upload ? "sent" : kind == .screenshot || kind == .copy ? "copied" : "saved"
         HStack(spacing: 8) {
             if !s.isOver {
                 if s.count == 1, let t = parts.first { name(t.name) } else { showAll("\(min(s.count - s.active - remaining(s, parts) + 1, s.count)) of \(s.count) files") }
-                quiet(trip.isStopped ? "Stopping" : s.detail(trip) ?? (upload || install ? "To phone" : "To Mac")).monospacedDigit()
+                quiet(trip.isStopped ? "Stopping" : s.detail(trip) ?? kind.heading).monospacedDigit()
                 Spacer(minLength: 8)
                 let others = model.transfers.all.count { $0.isActive && $0.trip !== trip }
                 if others > 0 { showAll("\(others) more waiting") }
@@ -78,11 +79,15 @@ struct TransferStrip: View {
                 close("Keep") { trip.isDismissed = true }
             } else {
                 symbol("checkmark.circle.fill")
-                name(s.done == 1 ? parts.first { $0.state == .done }?.name ?? "" : "\(s.done) files")
-                quiet(install ? "Installed" : upload ? "Sent to phone" : "Saved to Mac")
+                name(s.done == 1 ? parts.first { $0.state == .done }?.name ?? "" : "\(s.done) \(kind == .copy ? "items" : "files")")
+                quiet(kind.outcome)
                 Spacer(minLength: 8)
                 let results = parts.filter { $0.state == .done }.compactMap(\.result)
                 if !results.isEmpty { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(results) }.buttonStyle(BrandButton(role: .quiet)).fixedSize() }
+                // The clipboard holds one picture, so only the newest can still become a file.
+                else if parts.contains(where: model.tookScreenshot) {
+                    Button(model.screenshot?.saved == nil ? "Save to Downloads" : "Show in Finder") { model.saveScreenshot() }.buttonStyle(BrandButton(role: .quiet)).fixedSize()
+                }
                 close("Dismiss") { trip.isDismissed = true }
             }
         }
@@ -143,16 +148,18 @@ private struct TransferRow: View {
                 Button("Retry") { model.transfers.retry(transfer) }.controlSize(.small)
             } else if transfer.state == .done, let url = transfer.result {
                 Button("Show in Finder", systemImage: "magnifyingglass") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.labelStyle(.iconOnly).buttonStyle(.plain)
+            } else if model.tookScreenshot(transfer) {
+                Button("Save to Downloads", systemImage: "arrow.down.circle") { model.saveScreenshot() }.labelStyle(.iconOnly).buttonStyle(.plain).help("Save to Downloads")
             }
         }
     }
     @ViewBuilder private var status: some View {
         switch transfer.state {
-        case .running: Text((transfer.kind == .upload || transfer.kind == .install ? "To phone" : "To Mac") + (transfer.progress.map { ", " + $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")).monospacedDigit()
+        case .running: Text(transfer.kind.heading + (transfer.progress.map { ", " + $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")).monospacedDigit()
         case .failed(let why): Text(why).foregroundStyle(.red).lineLimit(2).help(why)
         case .waiting: Text("Waiting")
         case .cancelled: Text("Cancelled")
-        case .done: Text(transfer.kind == .install ? "Installed" : transfer.kind == .upload ? "Sent to phone" : "Saved to Mac")
+        case .done: Text(transfer.kind.outcome)
         }
     }
 
@@ -162,6 +169,7 @@ private struct TransferRow: View {
         case .done: "checkmark.circle.fill"
         default: switch transfer.kind {
             case .download, .open: "arrow.down"
+            case .copy: "doc.on.clipboard"
             case .upload: "arrow.up"
             case .install: "shippingbox"
             case .screenshot: "camera.viewfinder"
