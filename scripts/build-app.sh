@@ -17,7 +17,7 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleExecutable</key><string>Dapplegrim</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>${VERSION:-0.3.0}</string>
+<key>CFBundleShortVersionString</key><string>${VERSION:-0.4.0}</string>
 <key>CFBundleVersion</key><string>6</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -37,7 +37,7 @@ strip -S "$app/Contents/MacOS/Dapplegrim"
 codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$app"
 echo "Built $app"
 if [ "${ZIP:-0}" = 1 ]; then
-  zip="dist/Dapplegrim-${VERSION:-0.3.0}.zip"
+  zip="dist/Dapplegrim-${VERSION:-0.4.0}.zip"
   rm -f "$zip"; ditto -c -k --keepParent "$app" "$zip"
   # The README's download link asks for this name, so every release needs both files.
   cp "$zip" dist/Dapplegrim.zip
