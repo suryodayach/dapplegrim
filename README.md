@@ -93,7 +93,7 @@ Closing the window asks whether to quit or keep Dapplegrim running. It stays in 
 
 | Phone | Android | Just move files | Everything |
 |---|---|---|---|
-| Motorola | | ✅ | ✅ |
+| Motorola | 17 | ✅ | ✅ |
 
 Tried it on yours? [Tell us in a short form](https://github.com/suryodayach/dapplegrim/issues/new?template=phone-report.yml)
 and it goes on this list, whether it worked or not. It takes a minute and needs a GitHub account.
