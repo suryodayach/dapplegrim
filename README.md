@@ -67,9 +67,9 @@ and the app walks you through both:
 You can start with the first and add the second later, with **File → Set Up USB
 Debugging**. When both are on, Dapplegrim uses USB debugging.
 
-Just moving files needs nothing else. It has only been tried on a Motorola so far, so
-please [open an issue](https://github.com/suryodayach/dapplegrim/issues) if your phone
-doesn't work. Files over 32 MB sent this way get the date they were sent. A phone that can't move
+Just moving files needs nothing else. It has only been tried on the
+phones listed under [Phones people have tried](#phones-people-have-tried), so please add yours.
+Files over 32 MB sent this way get the date they were sent. A phone that can't move
 files this way says so. To show the right dates when the phone and the Mac are set to different time
 zones, Dapplegrim makes an empty hidden folder on the phone for an instant as it connects, and removes it.
 
@@ -87,6 +87,15 @@ they published. adb runs it on the phone while the mirror window is open. Nothin
 Closing the window asks whether to quit or keep Dapplegrim running. It stays in the Dock and the menu bar.
 
 ![The setup guide, with a choice between just moving files and everything](docs/setup.png)
+
+## Phones people have tried
+
+| Phone | Android | Just move files | Everything |
+|---|---|---|---|
+| Motorola | | ✅ | ✅ |
+
+Tried it on yours? [Tell us in a short form](https://github.com/suryodayach/dapplegrim/issues/new?template=phone-report.yml)
+and it goes on this list, whether it worked or not. It takes a minute and needs a GitHub account.
 
 ## Updates
 

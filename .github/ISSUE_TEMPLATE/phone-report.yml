@@ -1,0 +1,52 @@
+name: I tried it on my phone
+description: Tell us which phone you used and what worked, so it can go on the list in the README.
+title: "Phone: "
+labels: ["phone report"]
+body:
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      description: The maker and model, as in the phone's Settings → About phone.
+      placeholder: Samsung Galaxy S23
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: "14"
+    validations:
+      required: true
+  - type: dropdown
+    id: files
+    attributes:
+      label: Just moving files (File transfer, without USB debugging)
+      options:
+        - Works
+        - Partly works
+        - Doesn't work
+        - Didn't try
+    validations:
+      required: true
+  - type: dropdown
+    id: debugging
+    attributes:
+      label: Everything (with USB debugging on)
+      options:
+        - Works
+        - Partly works
+        - Doesn't work
+        - Didn't try
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Dapplegrim version
+      description: Shown under Dapplegrim → About Dapplegrim.
+      placeholder: 0.3.0
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything that didn't work, or was odd
