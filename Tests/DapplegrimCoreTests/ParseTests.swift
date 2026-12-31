@@ -107,6 +107,39 @@ final class ParseTests: XCTestCase {
         XCTAssertEqual(ADB.error(CommandResult(status: 1, output: Data(), stderr: "[ 10%] /sdcard/a\nmv: /sdcard/Android/x: Permission denied\n")), .failed("Android doesn’t let a computer do that here."))
     }
 
+    func testLastCrashOfAnApp() {
+        let log = """
+        --------- beginning of crash
+        12-31 16:00:00.000  3000  3000 E AndroidRuntime: FATAL EXCEPTION: main
+        12-31 16:00:00.000  3000  3000 E AndroidRuntime: Process: com.example.notes, PID: 3000
+        12-31 16:00:00.000  3000  3000 E AndroidRuntime: java.lang.IllegalStateException: first
+        12-31 16:30:35.531  1635  1805 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 1805 (render), pid 1635 (sample.game)
+        12-31 16:30:38.226  3292  3292 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+        12-31 16:30:38.226  3292  3292 F DEBUG   : pid: 1635, tid: 1805, name: render  >>> org.sample.game <<<
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: FATAL EXCEPTION: main
+        12-31 16:30:38.227  3292  3292 F DEBUG   :       #00 pc 000000000005b6d4  /apex/com.android.runtime/lib64/bionic/libc.so (abort+168)
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: Process: com.example.notes, PID: 3939\r
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: java.lang.IllegalStateException: second
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: \tat com.example.notes.Main.onCreate(Main.kt:12)
+        12-31 16:31:00.000  4100  4120 E AndroidRuntime: FATAL EXCEPTION: worker
+        12-31 16:31:00.000  4100  4120 E AndroidRuntime: Process: com.example.notes.pro:sync, PID: 4100
+        """
+        // The newest of two, with the lines another crash wrote in between left out.
+        XCTAssertEqual(Parse.lastCrash(log, package: "com.example.notes"), """
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: FATAL EXCEPTION: main
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: Process: com.example.notes, PID: 3939
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: java.lang.IllegalStateException: second
+        12-31 16:30:55.683  3939  3939 E AndroidRuntime: \tat com.example.notes.Main.onCreate(Main.kt:12)
+        """)
+        // A crash in the app's own code is written by a helper, and names the app between arrows.
+        XCTAssertEqual(Parse.lastCrash(log, package: "org.sample.game")?.split(separator: "\n").count, 3)
+        XCTAssertTrue(Parse.lastCrash(log, package: "org.sample.game")?.hasSuffix("(abort+168)") == true)
+        // One of an app's other processes counts. An app whose name only starts the same doesn't.
+        XCTAssertEqual(Parse.lastCrash(log, package: "com.example.notes.pro")?.split(separator: "\n").count, 2)
+        XCTAssertNil(Parse.lastCrash(log, package: "com.example"))
+        XCTAssertNil(Parse.lastCrash("", package: "com.example.notes"))
+    }
+
     func testUniqueName() {
         let taken: Set = ["a.jpg", "a 2.jpg", "dir"]
         XCTAssertEqual(Parse.uniqueName("a.jpg", taken: taken.contains), "a 3.jpg")

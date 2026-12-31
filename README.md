@@ -20,6 +20,7 @@ Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 - Drop an APK on the Dock icon to install it (needs USB debugging)
 - Mirror the phone's screen in a window and work it with the mouse and keyboard, with its Back, Home and Recent Apps buttons and the screenshot beside it (needs USB debugging)
 - See the apps you installed on the phone: open, stop or uninstall one, erase its data, or save its APK to your Mac (needs USB debugging)
+- Copy one app's newest logs, or only its last crash, to the clipboard, ready to paste into a bug report or an AI chat (needs USB debugging)
 
 Files are copied under a temporary name and renamed once complete, so a cancelled
 transfer does not leave a broken file behind.

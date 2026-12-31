@@ -105,6 +105,38 @@ extension AppModel {
     }
     func remove(_ app: PhoneApp, on c: Connection) { change(app, on: c, reloads: true) { try await $0.uninstall($1) } }
 
+    /// Copies the newest lines the phone holds from this app to the clipboard, ready to paste into a bug report or a chat.
+    func copyLogs(_ app: PhoneApp) {
+        copyText("Logs from \(app.package)") {
+            let text = try await $0.logs(app.package)
+            guard !text.isEmpty else { throw ADBError.failed("The phone holds no logs from this app. Use the app, then try again.") }
+            return text
+        }
+    }
+
+    /// Copies what the phone wrote down the last time this app crashed.
+    func copyLastCrash(_ app: PhoneApp) {
+        copyText("Last crash of \(app.package)") {
+            guard let text = try await $0.lastCrash(app.package) else { throw ADBError.failed("The phone remembers no crash of this app.") }
+            return text
+        }
+    }
+
+    /// Shown with the transfers, so there is a word when it is copied and a Retry when there was nothing yet.
+    private func copyText(_ name: String, _ fetch: @escaping @Sendable (any PhoneTools) async throws -> String) {
+        guard let tools = devices.connection?.tools else { return }
+        transfers.add(Transfer(name: name, kind: .logs, work: { [weak self] _ in
+            let text = try await fetch(tools)
+            try Task.checkCancellation()
+            try await self?.copy(text)
+        }))
+    }
+
+    private func copy(_ text: String) throws {
+        clipboard.clearContents()
+        guard clipboard.setString(text, forType: .string) else { throw ADBError.failed("The text couldn’t be copied to the clipboard.") }
+    }
+
     /// Copies the app's APK to the Mac's Downloads folder. An app that came in parts gets a folder with all of them.
     func saveAPK(_ app: PhoneApp, in folder: URL? = nil, reveal: Bool = true) {
         guard let c = devices.connection, let tools = c.tools, apps.begin(app.package) else { return }

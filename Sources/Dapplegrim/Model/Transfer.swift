@@ -9,11 +9,13 @@ final class Transfer: Identifiable {
         case upload, download, install, open, screenshot
         /// Fetched so it can go on the Mac's clipboard.
         case copy
+        /// An app's logs or its last crash, as text for the clipboard.
+        case logs
         /// Too short, or too tied to this moment, to wait behind a long copy.
-        var skipsLine: Bool { self == .open || self == .screenshot }
+        var skipsLine: Bool { self == .open || self == .screenshot || self == .logs }
         /// Where it is headed, and what to call it once it is there.
-        var heading: String { switch self { case .upload, .install: "To phone"; case .download, .open: "To Mac"; case .screenshot, .copy: "To clipboard" } }
-        var outcome: String { switch self { case .upload: "Sent to phone"; case .install: "Installed"; case .download, .open: "Saved to Mac"; case .screenshot, .copy: "Copied. Paste it anywhere." } }
+        var heading: String { switch self { case .upload, .install: "To phone"; case .download, .open: "To Mac"; case .screenshot, .copy, .logs: "To clipboard" } }
+        var outcome: String { switch self { case .upload: "Sent to phone"; case .install: "Installed"; case .download, .open: "Saved to Mac"; case .screenshot, .copy, .logs: "Copied. Paste it anywhere." } }
     }
     typealias Work = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
 
