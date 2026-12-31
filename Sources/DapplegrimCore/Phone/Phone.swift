@@ -61,6 +61,10 @@ public protocol PhoneTools: Sendable {
     /// Removes everything the app stored. The app itself stays.
     func clearData(_ package: String) async throws
     func uninstall(_ package: String) async throws
+    /// The newest lines the phone still holds from one app. Empty when it holds none.
+    func logs(_ package: String) async throws -> String
+    /// What the phone wrote down the last time the app crashed, or nil when it remembers no crash of it.
+    func lastCrash(_ package: String) async throws -> String?
 
     /// Starts sending the phone's screen. `helper` is the program from `MirrorHelper` that does it on the phone.
     func mirror(helper: URL) async throws -> MirrorLink

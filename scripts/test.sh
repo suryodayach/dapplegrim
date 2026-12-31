@@ -2,6 +2,7 @@
 # Usage: scripts/test.sh [serial ...]
 # Unit tests always run. Device tests run on the given devices, in parallel.
 # With DAPPLEGRIM_TEST_MTP=<serial>, a phone with File transfer and USB debugging on is also tested without adb and compared.
+# DAPPLEGRIM_TEST_CRASH=<package> opens that app on the device and makes it crash, to test copying its logs and crash.
 # DAPPLEGRIM_TEST_BIG=1 adds a file over 4 GB, which takes about five minutes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +12,7 @@ bin=$(swift build --show-bin-path)
 logs=$(mktemp -d); trap 'rm -rf "$logs"' EXIT
 D=DapplegrimCoreTests.DeviceTests
 big=$D/testProgressAndCancelLeaveNothingBehind
-small=$D/testLineBreakInNameIsLeftOut,$D/testAwkwardNamesRoundTrip,$D/testFolderRoundTrip,$D/testReplaceAndConflict,$D/testRenameAndDelete,$D/testMoveBetweenFolders,$D/testMoveToAnotherStorage,$D/testListingMissingFolderFails,$D/testScreenshot,$D/testAppsAndTheirFiles,$D/testEmptyFolderAndRecentFiles,$D/testPrivateStorage
+small=$D/testLineBreakInNameIsLeftOut,$D/testAwkwardNamesRoundTrip,$D/testFolderRoundTrip,$D/testReplaceAndConflict,$D/testRenameAndDelete,$D/testMoveBetweenFolders,$D/testMoveToAnotherStorage,$D/testListingMissingFolderFails,$D/testScreenshot,$D/testAppsAndTheirFiles,$D/testLogsAndLastCrash,$D/testEmptyFolderAndRecentFiles,$D/testPrivateStorage
 thumbs=$D/testThumbnails
 pids=()
 mtp=${DAPPLEGRIM_TEST_MTP:-}; unset DAPPLEGRIM_TEST_MTP

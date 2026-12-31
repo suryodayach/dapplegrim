@@ -137,6 +137,27 @@ final class DeviceTests: XCTestCase {
         do { try await adb.uninstall(serial, package: "x; reboot"); XCTFail("took a name that isn't a package") } catch { XCTAssertEqual(error as? ADBError, .invalidName("x; reboot")) }
     }
 
+    /// Only reads. With DAPPLEGRIM_TEST_CRASH=<package>, that app is opened and made to crash first.
+    func testLogsAndLastCrash() async throws {
+        do { _ = try await adb.logs(serial, package: "org.dapplegrim.not.installed"); XCTFail("found logs of an app that isn't there") } catch {}
+        do { _ = try await adb.logs(serial, package: "x; reboot"); XCTFail("took a name that isn't a package") } catch { XCTAssertEqual(error as? ADBError, .invalidName("x; reboot")) }
+        let none = try await adb.lastCrash(serial, package: "org.dapplegrim.not.installed")
+        XCTAssertNil(none)
+        guard let package = ProcessInfo.processInfo.environment["DAPPLEGRIM_TEST_CRASH"] else { return }
+        try await adb.open(serial, package: package)
+        try await Task.sleep(for: .seconds(5))
+        _ = try await adb.shell(serial, "am crash \(package)")
+        try await Task.sleep(for: .seconds(3))
+        let found = try await adb.lastCrash(serial, package: package)
+        let crash = try XCTUnwrap(found)
+        XCTAssertTrue(crash.contains("FATAL EXCEPTION") && crash.contains("Process: \(package),"), crash)
+        let logs = try await adb.logs(serial, package: package, lines: 50)
+        let lines = logs.split(separator: "\n")
+        XCTAssertTrue((1...50).contains(lines.count), "\(lines.count) lines")
+        XCTAssertTrue(logs.contains("FATAL EXCEPTION"), "the crash is among the app's newest lines")
+        XCTAssertFalse(logs.contains("\r") || logs.contains("beginning of") || logs.contains("END "), logs)
+    }
+
     func testScreenshot() async throws {
         let png = try await adb.screenshot(serial)
         let image = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })

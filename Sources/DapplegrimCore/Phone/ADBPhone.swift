@@ -40,5 +40,7 @@ public struct ADBPhone: PhoneFiles, PhoneTools {
     public func stop(_ package: String) async throws { try await adb.stop(serial, package: package) }
     public func clearData(_ package: String) async throws { try await adb.clearData(serial, package: package) }
     public func uninstall(_ package: String) async throws { try await adb.uninstall(serial, package: package) }
+    public func logs(_ package: String) async throws -> String { try await adb.logs(serial, package: package) }
+    public func lastCrash(_ package: String) async throws -> String? { try await adb.lastCrash(serial, package: package) }
     public func mirror(helper: URL) async throws -> MirrorLink { try await adb.mirror(serial, helper: helper) }
 }

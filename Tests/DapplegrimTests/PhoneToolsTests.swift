@@ -73,6 +73,31 @@ final class PhoneToolsTests: XCTestCase {
         XCTAssertEqual(board.data(forType: .png), FakePhone.png)
     }
 
+    func testLogsAndTheLastCrashGoToTheClipboardAsText() async throws {
+        let notes = PhoneApp(package: "com.example.notes")
+        phone.state.logs = "12-31 10:00:00.000  1  1 I Notes: saved"
+        model.copyLogs(notes)
+        try await wait("the logs") { self.model.transfers.all.map(\.state) == [.done] }
+        XCTAssertEqual(board.string(forType: .string), "12-31 10:00:00.000  1  1 I Notes: saved")
+        XCTAssertEqual(model.transfers.all[0].name, "Logs from com.example.notes")
+        XCTAssertEqual(saved, [], "no file was made")
+
+        // Nothing to copy leaves what was on the clipboard, and says why.
+        model.copyLastCrash(notes)
+        try await wait("no crash") { self.model.transfers.all.last?.state == .failed("The phone remembers no crash of this app.") }
+        phone.state.logs = ""
+        model.copyLogs(notes)
+        try await wait("no logs") { self.model.transfers.all.last?.state == .failed("The phone holds no logs from this app. Use the app, then try again.") }
+        XCTAssertEqual(board.string(forType: .string), "12-31 10:00:00.000  1  1 I Notes: saved")
+
+        // After the crash happens, Retry finds it.
+        phone.state.crash = "FATAL EXCEPTION: main"
+        model.transfers.retry(model.transfers.all[1])
+        try await wait("the crash") { self.model.transfers.all[1].state == .done }
+        XCTAssertEqual(board.string(forType: .string), "FATAL EXCEPTION: main")
+        XCTAssertEqual(phone.state.did, ["logs com.example.notes", "crash com.example.notes", "logs com.example.notes", "crash com.example.notes"])
+    }
+
     func testAppsAreListedFilteredAndSorted() async throws {
         XCTAssertTrue(model.apps.all.isEmpty, "nothing is asked of the phone until the page opens")
         model.apps.isShowing = true
@@ -205,7 +230,7 @@ final class PhoneToolsTests: XCTestCase {
 
 /// A phone with three apps and nothing in its folders.
 private final class FakePhone: PhoneFiles, PhoneTools, @unchecked Sendable {
-    struct State { var failure: String?; var did: [String] = []; var lists: [String: Int] = [:]; var apps = ["com.example.notes", "org.sample.game", "org.sample.old"] }
+    struct State { var failure: String?; var did: [String] = []; var lists: [String: Int] = [:]; var apps = ["com.example.notes", "org.sample.game", "org.sample.old"]; var logs = "", crash: String? }
     private let lock = NSLock()
     private var held = State()
     var state: State { get { lock.withLock { held } } set { lock.withLock { held = newValue } } }
@@ -234,6 +259,9 @@ private final class FakePhone: PhoneFiles, PhoneTools, @unchecked Sendable {
     func stop(_ package: String) async throws { try note("stop " + package) }
     func clearData(_ package: String) async throws { try note("clear " + package) }
     func uninstall(_ package: String) async throws { try note("uninstall " + package); lock.withLock { held.apps.removeAll { $0 == package } } }
+
+    func logs(_ package: String) async throws -> String { try note("logs " + package); return state.logs }
+    func lastCrash(_ package: String) async throws -> String? { try note("crash " + package); return state.crash }
 
     func list(_ dir: String) async throws -> [RemoteFile] { lock.withLock { held.lists[dir, default: 0] += 1 }; return [] }
     func makeDirectory(in dir: String, name: String) async throws {}

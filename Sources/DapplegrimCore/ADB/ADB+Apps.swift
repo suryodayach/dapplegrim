@@ -58,6 +58,38 @@ extension ADB {
         try await succeed(serial, "pm uninstall \(try Self.package(package))", timeout: 120)
     }
 
+    /// How many lines Copy Logs takes: enough to show what led up to a problem, and still a size that pastes anywhere.
+    public static let logLines = 2000
+
+    /// The newest lines the phone still holds from one app, crashes included. Empty when it holds none.
+    public func logs(_ serial: String, package: String, lines: Int = ADB.logLines) async throws -> String {
+        let p = try Self.package(package)
+        // The app's user id covers all its processes and survives a restart. Phones too old to filter by it can still
+        // filter by a process that is running. The newest lines are counted here: logcat's own count comes before its filter.
+        let r = try await shell(serial, """
+        uid=$(pm list packages -U \(p) 2>/dev/null | grep -F 'package:\(p) uid:' | head -n 1 | sed 's/.*uid://' | tr -cd 0-9)
+        [ -n "$uid" ] || { echo \(Parse.endMarker)3; exit; }
+        { logcat -d -v threadtime --uid=$uid 2>/dev/null || { pid=$(pidof \(p) | cut -d' ' -f1); [ -n "$pid" ] && logcat -d -v threadtime --pid=$pid 2>/dev/null; }; } | tail -n \(max(lines, 1))
+        echo \(Parse.endMarker)0
+        """, timeout: 60)
+        var all = Parse.lines(r.stdout).map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
+        // Without the last line the phone went away part-way, and half the logs must not pass for all of them.
+        guard r.status == 0, let end = all.popLast(), end.hasPrefix(Parse.endMarker) else { throw r.status == 0 && r.stderr.isEmpty ? .failed("The phone didn’t send the logs.") : Self.error(r) }
+        guard end == Parse.endMarker + "0" else { throw ADBError.failed("“\(package)” isn’t installed any more.") }
+        return all.filter { !$0.hasPrefix("--------- beginning of ") }.joined(separator: "\n")
+    }
+
+    /// What the phone wrote down the last time the app crashed, or nil when it remembers no crash of it.
+    public func lastCrash(_ serial: String, package: String) async throws -> String? {
+        let p = try Self.package(package)
+        // A crash in the app's own code is written by a helper, not by the app, so the app is found by name in what was written.
+        let r = try await shell(serial, "logcat -b crash -d -v threadtime; echo \(Parse.endMarker)$?", timeout: 60)
+        guard r.status == 0, let end = Parse.lines(r.stdout).last?.trimmingCharacters(in: .whitespacesAndNewlines), end == Parse.endMarker + "0" else {
+            throw r.status == 0 && r.stderr.isEmpty ? .failed("The phone didn’t send its crashes.") : Self.error(r)
+        }
+        return Parse.lastCrash(r.stdout, package: p)
+    }
+
     /// `pm` says how it went in words, and older phones exit with 0 either way.
     private func succeed(_ serial: String, _ script: String, timeout: TimeInterval = 60) async throws {
         let r = try await shell(serial, script, timeout: timeout)
@@ -95,6 +127,23 @@ extension Parse {
             }
         }
         return Set(names).sorted().map { PhoneApp(package: $0, version: versions[$0].flatMap { $0.isEmpty || $0 == "null" ? nil : $0 }, updated: updated[$0]) }
+    }
+
+    /// The newest crash of one app in the phone's crash log, as `logcat -v threadtime` prints it.
+    /// A crash is what one process wrote from `FATAL EXCEPTION` or a row of stars on, and it names the app that crashed.
+    static func lastCrash(_ output: String, package: String) -> String? {
+        var crashes: [[String]] = [], writing: [Substring: Int] = [:]
+        for raw in lines(output) {
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            guard let m = line.firstMatch(of: #/^\S+ +\S+ +(\d+) +\d+ [A-Z] /#) else { continue }
+            if line.contains("FATAL EXCEPTION") || line.contains("*** *** ***") {
+                writing[m.1] = crashes.count
+                crashes.append([line])
+            } else if let i = writing[m.1] { crashes[i].append(line) }
+        }
+        // An app can run more than one process, named like `com.example.notes:sync`.
+        let names = ["Process: \(package),", "Process: \(package):", ">>> \(package) <<<", ">>> \(package):"]
+        return crashes.last { $0.contains { line in names.contains { line.contains($0) } } }?.joined(separator: "\n")
     }
 
     /// Such as `ZONE Asia/Kolkata +0530`. The name is better, because it also knows when the clocks change there.

@@ -119,6 +119,9 @@ private struct AppRow: View {
             NSPasteboard.general.setString(app.package, forType: .string)
         }
         Divider()
+        Button("Copy Logs") { model.copyLogs(app) }
+        Button("Copy Last Crash") { model.copyLastCrash(app) }
+        Divider()
         Button("Erase App Data…") { model.clearData(app) }
         Button("Uninstall…") { model.uninstall(app) }
     }

@@ -50,7 +50,7 @@ struct TransferStrip: View {
     @ViewBuilder private func row(_ trip: Trip, _ s: TripStatus, _ parts: [Transfer]) -> some View {
         let upload = parts.contains { $0.kind == .upload }, install = parts.contains { $0.kind == .install }
         let kind = install ? Transfer.Kind.install : upload ? .upload : parts.first?.kind ?? .download
-        let verb = install ? "installed" : upload ? "sent" : kind == .screenshot || kind == .copy ? "copied" : "saved"
+        let verb = install ? "installed" : upload ? "sent" : kind == .screenshot || kind == .copy || kind == .logs ? "copied" : "saved"
         HStack(spacing: 8) {
             if !s.isOver {
                 if s.count == 1, let t = parts.first { name(t.name) } else { showAll("\(min(s.count - s.active - remaining(s, parts) + 1, s.count)) of \(s.count) files") }
@@ -173,6 +173,7 @@ private struct TransferRow: View {
             case .upload: "arrow.up"
             case .install: "shippingbox"
             case .screenshot: "camera.viewfinder"
+            case .logs: "text.alignleft"
             }
         }
     }
