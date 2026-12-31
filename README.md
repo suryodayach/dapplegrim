@@ -4,7 +4,7 @@
 
 Android file transfer for Mac. Called Droidferry up to version 0.1.3.
 
-![Browsing a phone's photos, dragging five files in while a small horse gallops along the progress line, then saving three photos to the Mac](docs/demo.gif)
+![Choosing how to connect an Android phone, dragging four photos in from Finder while a small horse gallops along the progress line, opening one, mirroring the phone's screen and copying a screenshot of it](docs/demo.gif)
 
 - Drop files on the Dock icon to send them to the phone's Downloads folder
 - Drag recent screenshots, recordings and downloads out to your Mac
